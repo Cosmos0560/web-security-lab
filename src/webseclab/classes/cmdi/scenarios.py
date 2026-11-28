@@ -157,7 +157,9 @@ def _reached(argument: str) -> Check:
     return lambda response: _pinged(response) and f"reply from {argument} (" in response.text
 
 
-def _evasion(name: str, value: str, vulnerable_check: Check, note: str) -> Evasion:
+def _evasion(
+    name: str, value: str, vulnerable_check: Check, note: str, *, reaches: bool = True
+) -> Evasion:
     request = Scenario(
         name=name,
         target=f"/ping?host={value}",
@@ -167,7 +169,7 @@ def _evasion(name: str, value: str, vulnerable_check: Check, note: str) -> Evasi
         fixed_check=_stopped,
         note=note,
     )
-    return Evasion(name, (request,))
+    return Evasion(name, (request,), reaches_vulnerability=reaches)
 
 
 EVASION_START = datetime(2026, 11, 1, 21, 0, 0, tzinfo=UTC)
@@ -179,6 +181,7 @@ EVASIONS: tuple[Evasion, ...] = (
         f"{TARGET_HOST}%25253Bid",
         _pinged,
         "three rounds of percent-encoding; the toy app decodes once, so it gets nowhere",
+        reaches=False,
     ),
     _evasion("argument-injection", "-h", _reached("-h"), "an option, no shell syntax"),
     _evasion(

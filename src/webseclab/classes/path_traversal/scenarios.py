@@ -189,7 +189,7 @@ def _evasion(name: str, value: str, fixed_status: int, note: str) -> Evasion:
         fixed_check=_status(fixed_status),
         note=note,
     )
-    return Evasion(name, (request,))
+    return Evasion(name, (request,), reaches_vulnerability=False)
 
 
 EVASION_START = datetime(2026, 11, 1, 20, 0, 0, tzinfo=UTC)

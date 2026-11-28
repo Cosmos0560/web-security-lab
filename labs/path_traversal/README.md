@@ -131,8 +131,8 @@ normalize first and only then check containment with `commonpath` (a plain `star
 | [T1190](https://attack.mitre.org/techniques/T1190/) Exploit Public-Facing Application | the traversal abuses an internet-facing web application |
 | [T1083](https://attack.mitre.org/techniques/T1083/) File and Directory Discovery | the attacker walks the filesystem looking for files |
 
-Tactics: initial access, discovery. The ids are re-checked by the owner against the current ATT&CK
-release in P6.
+Tactics: initial access, discovery. The owner checks the ids against the current ATT&CK release
+before a release; the gate checks only their format.
 
 ## What it can't do
 
@@ -149,10 +149,16 @@ release in P6.
 
 Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
 [logs/evasion.app.jsonl](logs/evasion.app.jsonl)), three samples: three rounds of percent-encoding,
-`....//` and an absolute Windows path. None is flagged. None gets anywhere on this toy app either
-(it decodes twice and its virtual filesystem is POSIX), so they are only attempts the detector does
-not see. No sample: a symlink (the virtual filesystem has none), a body, header or cookie the app
-does not read, overlong UTF-8, look-alike dots and other encodings.
+`....//` and an absolute Windows path. None is flagged. No sample: a symlink (the virtual
+filesystem has none), a body, header or cookie the app does not read, overlong UTF-8, look-alike
+dots and other encodings.
+
+A sample works when it gets what it is after on the vulnerable toy app (here: a file outside the
+download folder). None of the three does (the app decodes twice and its virtual filesystem is
+POSIX), so this set shows no real blind spot, only attempts the detector does not see.
+
+- Work on the toy app: none.
+- Do not work on the toy app: `triple-encoded`, `four-dots`, `windows-path`.
 
 ## SOC triage checklist
 

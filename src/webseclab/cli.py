@@ -1,6 +1,6 @@
 """The `webseclab` command line (PLAN.md section 2.9). Entry point `main(argv) -> int`.
 
-Commands: `detect`, `gen-logs`, `diff`, `eval` (the `demo` command arrives in P6, the export in P7).
+Commands: `detect`, `demo`, `gen-logs`, `diff`, `eval` (the export arrives in P7).
 Exit codes: 0 success (with or without alerts); 1 alerts found with `--fail-on-alert`, or drift
 found with `--check`; 2 usage or input error. Only the writers write, and only below `--root`.
 """
@@ -15,10 +15,10 @@ from typing import TextIO
 
 from webseclab import __version__, artifacts
 from webseclab.classes.catalog import CLASSES
-from webseclab.detect.model import Alert, alerts_json
+from webseclab.demo import demo_report
 from webseclab.detect.registry import class_ids, detectors_for
-from webseclab.detect.runner import DetectionResult, run_detectors
-from webseclab.logs.formats import escape_field
+from webseclab.detect.report import json_report, text_report
+from webseclab.detect.runner import run_detectors
 from webseclab.metrics.tables import MarkerError, metrics_table
 
 EXIT_OK = 0
@@ -53,8 +53,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--fail-on-alert", action="store_true", help="exit 1 when there is at least one alert"
     )
 
+    demo = commands.add_parser(
+        "demo", help="run one class against both variants of the toy app, in-process"
+    )
+    demo.add_argument("class_id", metavar="CLASS", choices=class_ids())
+
     for name, help_text in (
-        ("gen-logs", "regenerate labs/*/logs and labs/*/alert.example.json"),
+        ("gen-logs", "regenerate labs/*/logs, labs/*/alert.example.json and examples/demo"),
         ("diff", "regenerate labs/*/fix.diff"),
     ):
         command = commands.add_parser(name, help=help_text)
@@ -80,31 +85,6 @@ def _read_text(path: Path) -> str:
         raise InputError(f"cannot read {path}: {error.strerror or error}") from error
 
 
-def _alert_line(alert: Alert) -> str:
-    # Targets and evidence are attacker-controlled: escape them like the access log does, so no
-    # control character reaches the terminal.
-    lines = ",".join(str(n) for n in alert.access_lines)
-    return (
-        f"{alert.rule_id} {alert.severity.value} {alert.timestamp.isoformat()} {alert.src_ip} "
-        f'line {lines}: {alert.message}; {alert.method} "{escape_field(alert.target)}"; '
-        f'evidence "{escape_field(alert.evidence)}"'
-    )
-
-
-def _summary(result: DetectionResult) -> str:
-    counts: dict[str, int] = {}
-    for alert in result.alerts:
-        counts[alert.class_id] = counts.get(alert.class_id, 0) + 1
-    per_class = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
-    text = (
-        f"{len(result.alerts)} alert(s)" + (f" ({per_class})" if per_class else "") + "; "
-        f"access log: {result.access_lines} line(s), {len(result.access_skipped)} skipped"
-    )
-    if result.app_lines or result.app_skipped:
-        text += f"; app log: {result.app_lines} line(s), {len(result.app_skipped)} skipped"
-    return text
-
-
 def run_detect(args: argparse.Namespace, out: TextIO) -> int:
     access_text = _read_text(args.log)
     app_text = _read_text(args.app_log) if args.app_log is not None else None
@@ -114,12 +94,7 @@ def run_detect(args: argparse.Namespace, out: TextIO) -> int:
         app_text,
         source_file=args.log.as_posix(),
     )
-    if args.format == "json":
-        out.write(alerts_json(result.alerts))
-    else:
-        for alert in result.alerts:
-            print(_alert_line(alert), file=out)
-        print(_summary(result), file=out)
+    out.write(json_report(result) if args.format == "json" else text_report(result))
     if args.fail_on_alert and result.alerts:
         return EXIT_FINDINGS
     return EXIT_OK
@@ -171,6 +146,9 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
     try:
         if args.command == "detect":
             return run_detect(args, out)
+        if args.command == "demo":
+            out.write(demo_report(args.class_id))
+            return EXIT_OK
         if args.command == "gen-logs":
             return run_generator(args, out, artifacts.Group.LOGS)
         if args.command == "diff":

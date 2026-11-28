@@ -258,6 +258,8 @@ def _evasion(
     vulnerable_check: Callable[[TestResponse], bool],
     fixed_check: Callable[[TestResponse], bool],
     note: str,
+    *,
+    reaches: bool,
 ) -> Evasion:
     request = Scenario(
         name=name,
@@ -268,7 +270,7 @@ def _evasion(
         fixed_check=fixed_check,
         note=note,
     )
-    return Evasion(name, (request,))
+    return Evasion(name, (request,), reaches_vulnerability=reaches)
 
 
 EVASION_START = datetime(2026, 11, 1, 16, 0, 0, tzinfo=UTC)
@@ -279,6 +281,7 @@ EVASIONS: tuple[Evasion, ...] = (
         _status(500),
         _status(200),
         "the usual first probe: it breaks the vulnerable SQL and looks like an apostrophe",
+        reaches=True,
     ),
     _evasion(
         "comment-whitespace",
@@ -286,6 +289,7 @@ EVASIONS: tuple[Evasion, ...] = (
         _users_table,
         _no_results,
         "an SQL comment where the pattern expects a space",
+        reaches=True,
     ),
     _evasion(
         "numeric-context",
@@ -293,6 +297,7 @@ EVASIONS: tuple[Evasion, ...] = (
         _no_results,
         _no_results,
         "no quote; the toy search has no numeric context, so it gets nowhere",
+        reaches=False,
     ),
     _evasion(
         "triple-encoded",
@@ -300,5 +305,6 @@ EVASIONS: tuple[Evasion, ...] = (
         _no_results,
         _no_results,
         "three rounds of percent-encoding; the toy app decodes once, so it gets nowhere",
+        reaches=False,
     ),
 )

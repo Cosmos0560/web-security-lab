@@ -3,7 +3,8 @@
 Per class: `labs/<class>/logs/{attack,benign,evasion}.{access.log,app.jsonl}` (driven through the
 VULNERABLE app with the injected clock), `labs/<class>/alert.example.json` (the first alert on the
 attack log) and `labs/<class>/fix.diff` (difflib over the two variant sources). Plus the metrics
-and OWASP blocks in README.md, and `docs/owasp-mapping.md`. Everything is computed in memory;
+and OWASP blocks in README.md, `docs/owasp-mapping.md`, and `examples/demo/` (the mixed log and the
+expected `detect` output, written by `gen-logs`). Everything is computed in memory;
 `generated_files` is the single source for the CLI writers (`gen-logs`, `diff`,
 `eval --write-readme`) and for repo_check's drift check.
 """
@@ -19,11 +20,13 @@ from types import ModuleType
 
 from webseclab.classes.catalog import CLASSES, ClassEntry
 from webseclab.classes.scenarios import Scenario, run
+from webseclab.demo_log import DEMO_START, demo_scenarios
 from webseclab.detect.model import Alert, alert_json
 from webseclab.detect.registry import detectors_for
+from webseclab.detect.report import text_report
 from webseclab.detect.runner import run_detectors
 from webseclab.logs.formats import pairing_mismatches
-from webseclab.metrics.rates import ClassMetrics, measure
+from webseclab.metrics.rates import ClassMetrics, EvasionSample, measure
 from webseclab.metrics.tables import (
     OWASP_BEGIN,
     OWASP_END,
@@ -36,6 +39,9 @@ from webseclab.wsgi.app import Variant
 
 README = "README.md"
 OWASP_DOC = "docs/owasp-mapping.md"
+DEMO_ACCESS = "examples/demo/access.log"
+DEMO_APP = "examples/demo/app.jsonl"
+DEMO_EXPECTED = "examples/demo/expected-detect.txt"
 
 
 class Kind(StrEnum):
@@ -140,8 +146,13 @@ def class_metrics(entry: ClassEntry) -> ClassMetrics:
         benign_alerts=benign.alerts(),
         hard_negative_lines=hard_negative_lines(benign.scenarios),
         evasion_alerts=dataset(entry, Kind.EVASION).alerts(),
-        evasion_samples=evasion_lines(entry).values(),
+        evasion_samples=evasion_samples(entry),
     )
+
+
+def evasion_samples(entry: ClassEntry) -> list[EvasionSample]:
+    lines = evasion_lines(entry)
+    return [EvasionSample(lines[s.name], s.reaches_vulnerability) for s in entry.evasions]
 
 
 def class_files(entry: ClassEntry) -> dict[str, str]:
@@ -158,10 +169,23 @@ def class_files(entry: ClassEntry) -> dict[str, str]:
     return files
 
 
+def demo_files() -> dict[str, str]:
+    """`examples/demo/`: the mixed log and what `detect` prints for it."""
+    scenarios = demo_scenarios()
+    _, sink = run(scenarios, Variant.VULNERABLE, start=DEMO_START)
+    mismatches = pairing_mismatches(sink.access, sink.app)
+    if mismatches or len(sink.access) != len(scenarios):
+        raise GenerationError(f"demo log: pairing broken at {mismatches}")
+    access, app = sink.access_text(), sink.app_text()
+    result = run_detectors(detectors_for(None), access, app, source_file=DEMO_ACCESS)
+    return {DEMO_ACCESS: access, DEMO_APP: app, DEMO_EXPECTED: text_report(result)}
+
+
 def log_files() -> dict[str, str]:
     files: dict[str, str] = {}
     for entry in CLASSES:
         files.update(class_files(entry))
+    files.update(demo_files())
     return files
 
 

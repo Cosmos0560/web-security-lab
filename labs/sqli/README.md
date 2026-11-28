@@ -132,7 +132,8 @@ create a file), and the toy app never calls `executescript` (the AST check bans 
 |---|---|
 | [T1190](https://attack.mitre.org/techniques/T1190/) Exploit Public-Facing Application | SQL injection against an internet-facing web application |
 
-Tactic: initial access. The ids are re-checked by the owner against the current ATT&CK release in P6.
+Tactic: initial access. The owner checks the ids against the current ATT&CK release before a
+release; the gate checks only their format.
 
 ## What it can't do
 
@@ -158,9 +159,14 @@ Tactic: initial access. The ids are re-checked by the owner against the current 
 Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
 [logs/evasion.app.jsonl](logs/evasion.app.jsonl)), four samples: the lone quote, an SQL comment used
 as whitespace, a numeric-context tautology and three rounds of percent-encoding. None is flagged.
-The first two work against the vulnerable search; the last two get nowhere on this toy app and are
-only attempts the detector does not see. No sample: a body, header or cookie (the search reads
-none), string concatenation, function-based and blind evasion, and other encodings.
+No sample: a body, header or cookie (the search reads none), string concatenation, function-based
+and blind evasion, and other encodings.
+
+A sample works when it gets what it is after on the vulnerable toy app. A working sample that is
+not flagged is a real blind spot; the others are only attempts the detector does not see.
+
+- Work on the toy app: `lone-quote`, `comment-whitespace`.
+- Do not work on the toy app: `numeric-context`, `triple-encoded`.
 
 ## SOC triage checklist
 

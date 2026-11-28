@@ -27,9 +27,21 @@ class ClassMetrics:
     benign_flagged: int
     hard_negatives: int
     hard_negatives_flagged: int
-    # Counted in samples, not lines; their lines are in none of the counts above.
-    evasion_samples: int
-    evasion_samples_flagged: int
+    # Counted in samples, not lines; their lines are in none of the counts above. "Working"
+    # samples get what they are after on the vulnerable app, so each one not flagged is a real
+    # blind spot; "failing" samples get nowhere there.
+    working_samples: int
+    working_flagged: int
+    failing_samples: int
+    failing_flagged: int
+
+
+@dataclass(frozen=True, slots=True)
+class EvasionSample:
+    """The evasion-log lines one sample is about, and whether it works on the toy app."""
+
+    lines: tuple[int, ...]
+    reaches_vulnerability: bool
 
 
 def measure(
@@ -41,12 +53,13 @@ def measure(
     benign_alerts: Iterable[Alert],
     hard_negative_lines: Iterable[int],
     evasion_alerts: Iterable[Alert],
-    evasion_samples: Iterable[Iterable[int]],
+    evasion_samples: Iterable[EvasionSample],
 ) -> ClassMetrics:
-    """`evasion_samples` holds, per sample, the evasion-log lines the sample is about; a sample is
-    flagged when any alert references one of them."""
+    """A sample is flagged when any alert references one of the lines it is about."""
     evasion_flags = flagged_lines(evasion_alerts)
-    samples = [frozenset(lines) for lines in evasion_samples]
+    samples = list(evasion_samples)
+    working = [s for s in samples if s.reaches_vulnerability]
+    failing = [s for s in samples if not s.reaches_vulnerability]
     attack_flags = {n for n in flagged_lines(attack_alerts) if 1 <= n <= attack_lines}
     benign_flags = {n for n in flagged_lines(benign_alerts) if 1 <= n <= benign_lines}
     hard = set(hard_negative_lines)
@@ -58,8 +71,10 @@ def measure(
         benign_flagged=len(benign_flags),
         hard_negatives=len(hard),
         hard_negatives_flagged=len(hard & benign_flags),
-        evasion_samples=len(samples),
-        evasion_samples_flagged=sum(bool(lines & evasion_flags) for lines in samples),
+        working_samples=len(working),
+        working_flagged=sum(bool(evasion_flags.intersection(s.lines)) for s in working),
+        failing_samples=len(failing),
+        failing_flagged=sum(bool(evasion_flags.intersection(s.lines)) for s in failing),
     )
 
 

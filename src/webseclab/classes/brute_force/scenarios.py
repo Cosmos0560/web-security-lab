@@ -450,7 +450,7 @@ def _many_addresses() -> Evasion:
         *_guesses("many-b", "203.0.113.71", 9, first_wait=0),
         *_guesses("many-c", "203.0.113.72", 9, first_wait=0),
     )
-    return Evasion("many-addresses", requests)
+    return Evasion("many-addresses", requests, reaches_vulnerability=True)
 
 
 def _bursts_below_threshold() -> Evasion:
@@ -460,7 +460,7 @@ def _bursts_below_threshold() -> Evasion:
         *_guesses("under-a", ip, 9),
         *_guesses("under-b", ip, 9, first_wait=130),
     )
-    return Evasion("bursts-below-threshold", requests)
+    return Evasion("bursts-below-threshold", requests, reaches_vulnerability=True)
 
 
 def _spray_from_many_addresses() -> Evasion:
@@ -476,7 +476,9 @@ def _spray_from_many_addresses() -> Evasion:
         )
         for n, name in enumerate(_NAMES)
     )
-    return Evasion("spray-from-many-addresses", requests)
+    return Evasion(
+        "spray-from-many-addresses", requests, reaches_vulnerability=True, works_on_fixed=True
+    )
 
 
 def _right_first_time() -> Evasion:
@@ -488,7 +490,7 @@ def _right_first_time() -> Evasion:
         (accepted, accepted),
         wait=BETWEEN_STORIES,
     )
-    return Evasion("right-first-time", (request,))
+    return Evasion("right-first-time", (request,), reaches_vulnerability=True, works_on_fixed=True)
 
 
 def _late_sign_in() -> Evasion:
@@ -503,7 +505,10 @@ def _late_sign_in() -> Evasion:
         (accepted, accepted),
         wait=LATE_SIGN_IN_PAUSE,
     )
-    return Evasion("late-sign-in", (*_guesses("late", ip, 10), found), about=(10,))
+    requests = (*_guesses("late", ip, 10), found)
+    return Evasion(
+        "late-sign-in", requests, reaches_vulnerability=True, works_on_fixed=True, about=(10,)
+    )
 
 
 def _untried_account() -> Evasion:
@@ -516,14 +521,24 @@ def _untried_account() -> Evasion:
         (accepted, accepted),
     )
     guesses = _guesses("untried", "203.0.113.77", 10)
-    return Evasion("untried-account", (*guesses, found), about=(10,))
+    return Evasion(
+        "untried-account",
+        (*guesses, found),
+        reaches_vulnerability=True,
+        works_on_fixed=True,
+        about=(10,),
+    )
 
 
 EVASION_START = datetime(2026, 11, 1, 18, 0, 0, tzinfo=UTC)
 EVASIONS: tuple[Evasion, ...] = (
     _many_addresses(),
     # One guess every 14 seconds (the fixed step plus nine).
-    Evasion("low-and-slow", _guesses("slow", "203.0.113.73", 12, wait=9)),
+    Evasion(
+        "low-and-slow",
+        _guesses("slow", "203.0.113.73", 12, wait=9),
+        reaches_vulnerability=True,
+    ),
     _bursts_below_threshold(),
     _spray_from_many_addresses(),
     _right_first_time(),

@@ -8,7 +8,7 @@ it must be true on VULNERABLE and false on FIXED. A benign scenario has an expec
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from webseclab.wsgi.app import DEFAULT_STEP, LogSink, SteppingClock, Variant, make_app
@@ -52,6 +52,13 @@ class Evasion:
 
     name: str
     requests: tuple[Scenario, ...]
+    # Whether the sample gets what it is after on the VULNERABLE toy app. A missed sample that
+    # does is a real blind spot; one that does not is only an attempt the detector does not see.
+    # No default: a new sample has to say which it is.
+    reaches_vulnerability: bool = field(kw_only=True)
+    # Whether it also gets through on the FIXED app, so this class's fix is not what stops it.
+    # The default cannot hide a sample: the tests judge every one against the fixed app.
+    works_on_fixed: bool = field(default=False, kw_only=True)
     # Positions in `requests` that the limitation is about; empty means every request. A burst
     # that another rule rightly flags is not what a sample about the sign-in after it is about.
     about: tuple[int, ...] = ()

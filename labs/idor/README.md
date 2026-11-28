@@ -137,8 +137,8 @@ drift-checked. The core of it:
 | [T1190](https://attack.mitre.org/techniques/T1190/) Exploit Public-Facing Application | the missing check is abused through an internet-facing web application |
 
 Tactic: initial access. ATT&CK has no technique for broken object-level authorization as such, so
-this mapping is the closest fit. The ids are re-checked by the owner against the current ATT&CK
-release in P6.
+this mapping is the closest fit. The owner checks the ids against the current ATT&CK release before
+a release; the gate checks only their format.
 
 ## What it can't do
 
@@ -169,6 +169,16 @@ flagged and one is not. The first two stay below WEBLAB-IDOR-002, as listed abov
 other users' invoices, so WEBLAB-IDOR-001 flags them from the app log; without that log all three
 are missed. No sample: a few chosen ids (already in the attack log), other ways of naming an object
 (the toy app has none), a missing owner field and the Sigma bucket boundary.
+
+A sample works when it gets what it is after on the vulnerable toy app (here: it is served another
+user's invoice). A working sample that is not flagged is a real blind spot. All three work. The
+administrator account is also served on the fixed app: its reads are allowed, so the owner check
+cannot help, and what is needed is protection of the account itself.
+
+- Work on the toy app: `spread-over-sessions`, `low-and-slow`, `administrator-account`.
+- Do not work on the toy app: none.
+- Marked "also works on the fixed app: needs controls outside this fix (e.g. MFA,
+  credential-stuffing defences)": `administrator-account`.
 
 ## SOC triage checklist
 

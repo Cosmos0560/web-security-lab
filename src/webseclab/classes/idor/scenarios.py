@@ -255,11 +255,13 @@ def _reads(
     return (first, *reads)
 
 
-def _sample(name: str, *visits: tuple[Scenario, ...]) -> Evasion:
+def _sample(name: str, *visits: tuple[Scenario, ...], works_on_fixed: bool = False) -> Evasion:
     """One sample of one or more visits; it is about the reads, not the sign-ins."""
     requests = tuple(request for visit in visits for request in visit)
     about = tuple(i for i, request in enumerate(requests) if request.target != "/login")
-    return Evasion(name, requests, about=about)
+    return Evasion(
+        name, requests, reaches_vulnerability=True, works_on_fixed=works_on_fixed, about=about
+    )
 
 
 EVASION_START = datetime(2026, 11, 1, 19, 0, 0, tzinfo=UTC)
@@ -273,5 +275,9 @@ EVASIONS: tuple[Evasion, ...] = (
     # One new id every 16 seconds: at most nineteen inside any five minutes.
     _sample("low-and-slow", _reads("slow", "bob", "203.0.113.65", range(1001, 1023), wait=11)),
     # Whoever holds the administrator's password may read everything.
-    _sample("administrator-account", _reads("taken", "admin", "203.0.113.66", (1002, 1011, 1044))),
+    _sample(
+        "administrator-account",
+        _reads("taken", "admin", "203.0.113.66", (1002, 1011, 1044)),
+        works_on_fixed=True,
+    ),
 )

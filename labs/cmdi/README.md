@@ -136,8 +136,8 @@ the pytest guard makes them fail.
 | [T1190](https://attack.mitre.org/techniques/T1190/) Exploit Public-Facing Application | the injection arrives through a web request |
 | [T1059.004](https://attack.mitre.org/techniques/T1059/004/) Command and Scripting Interpreter: Unix Shell | the goal is to run shell commands on the server |
 
-Tactics: initial access and execution. The ids are re-checked by the owner against the current
-ATT&CK release in P6.
+Tactics: initial access and execution. The owner checks the ids against the current ATT&CK release
+before a release; the gate checks only their format.
 
 ## What it can't do
 
@@ -159,9 +159,15 @@ Each of these is a way past the detector, written so that it can be scripted as 
 Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
 [logs/evasion.app.jsonl](logs/evasion.app.jsonl)), five samples: a command outside the list, a
 disguised name, three layers of percent-encoding, argument injection and a redirection. None is
-flagged. Four do what they intend on the vulnerable app's command line, where nothing is executed;
-the triple-encoded one arrives as an odd host name and gets nowhere. No sample: a POST body or header (the app reads neither); a blind injection answers like
+flagged. No sample: a POST body or header (the app reads neither); a blind injection answers like
 any request and is not an evasion of the detector.
+
+A sample works when it gets what it is after on the vulnerable toy app's command line, where nothing
+is executed. A working sample that is not flagged is a real blind spot. The triple-encoded one
+arrives as an odd host name and gets nowhere.
+
+- Work on the toy app: `unlisted-command`, `disguised-name`, `argument-injection`, `redirection`.
+- Do not work on the toy app: `triple-encoded`.
 
 ## SOC triage checklist
 

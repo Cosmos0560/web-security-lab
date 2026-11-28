@@ -14,8 +14,10 @@ CAPTION = (
     "counted in lines too, in every class. Evasion samples are cases the writeup says the "
     "detector misses, so a low number is expected; a sample is one such case, of one or more "
     "lines, it counts as flagged when any rule of the class references a line the case is about, "
-    "and its lines are in no other column. Not a real-world detection rate. Sigma rules are "
-    "validated, not measured."
+    "and its lines are in no other column. A working sample gets what it is after on the "
+    "vulnerable toy app, so each one not flagged is a real blind spot; a sample that does not "
+    "work on this app is only an attempt the detector does not see. Not a real-world detection "
+    "rate. Sigma rules are validated, not measured."
 )
 HEADERS = (
     "Class",
@@ -26,7 +28,8 @@ HEADERS = (
     "Benign lines flagged",
     "False positive rate (benign lines flagged / benign lines)",
     "Hard negatives flagged / hard negatives",
-    "Known-evasion samples flagged / known-evasion samples",
+    "Working evasion samples flagged / working evasion samples (the rest are blind spots)",
+    "Non-working evasion samples flagged / non-working evasion samples",
 )
 BEGIN = "<!-- webseclab:metrics:begin -->"
 END = "<!-- webseclab:metrics:end -->"
@@ -66,7 +69,8 @@ def metrics_table(rows: Sequence[ClassMetrics]) -> str:
                 str(row.benign_flagged),
                 rate(row.benign_flagged, row.benign_lines),
                 f"{row.hard_negatives_flagged} / {row.hard_negatives}",
-                f"{row.evasion_samples_flagged} / {row.evasion_samples}",
+                f"{row.working_flagged} / {row.working_samples}",
+                f"{row.failing_flagged} / {row.failing_samples}",
             )
             for row in rows
         ],

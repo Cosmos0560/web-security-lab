@@ -167,3 +167,28 @@ Graphify: used, `graphify update .` at the start; no query was needed because th
 
 Owner decision after the report: all eight P5b deviations and interpretations accepted (PLAN.md
 changelog). No P5b decision is open.
+
+Committed at the owner's request: `bf968d8` (through the gate, fast gate passed, 1849 passed and 51
+deselected, 97.56%; 41.0 s). WSL full gate on `bf968d8` (2026-11-28): PASSED, all 11 steps. Linux,
+Python 3.14.4; 1900 passed; coverage 98.07%; file-set check 170 walked, 170 listed, 0 differences.
+The CI result is still to be reported by the owner.
+
+## P6. Documentation, demo, alert grouping, release check, 1.0.0 (2026-11-28)
+
+The owner recorded `examples/demo/demo.gif` at the GIF checkpoint (187 KB, under the 5 MB limit),
+then accepted the eight P6 deviations with one addition (the fixed-app marker) and asked for the
+control-character finding and the new package classifiers. All of that is in this report. Not
+committed.
+
+Built: every evasion sample says whether it works on the toy app, and five that also get through on the fixed app are marked in their writeups; the metrics separate working from non-working samples; `detect` groups alerts in text output and adds a group id to JSON; `demo CLASS`; a mixed demo log with expected output and the owner's GIF; the final README (warning, badge, tables, limits, three notable findings, claim-to-test table); THREAT_MODEL.md, CHANGELOG.md, SECURITY.md; version 1.0.0 with the new classifiers. Release check (PLAN.md 6.3) passed: the venv holds only pip and the package, `--version` prints 1.0.0, `detect` equals the expected file once CR is removed.
+Tests added: 87 (1987 total, all in the full gate): alert grouping and its escaping, the `demo` command and demo log, which evasion samples work on each variant and what the writeups say about them, claim rows and links of the documents, the new CLI output and demo artifacts.
+Real coverage: 98.10% branch (Windows full gate, all 11 steps passed, 1987 passed).
+Known gaps: WSL full gate and CI have not run on P6; the datasets were written alongside the detectors; some README statements have no test (the validator download, textbook payloads, placeholder passwords); `detect` reads the whole log into memory; group lines are long and wrap; the GIF is outside the content and drift checks (five of its 52 frames were looked at by eye, and it goes stale if the output changes); the ATT&CK ids await the owner's check; the CI badge and private vulnerability reporting work only once pushed and public.
+Deviations from PLAN.md: the eight in the changelog entry "P6 deviations and interpretations" are accepted by the owner. Two later ones await acceptance (entry "after that decision"): the release check compares after removing CR; the fixed-app marker is judged on the requests a sample is about, so for the late sign-in and the untried account only the sign-in gets through.
+Graphify: used, `graphify update .` at the start; no query was needed because the plan sections named the files
+
+ATT&CK ids for the owner's check: T1190 Exploit Public-Facing Application; T1189 Drive-by
+Compromise; T1059.007 Command and Scripting Interpreter: JavaScript; T1110.001 Brute Force:
+Password Guessing; T1110.003 Brute Force: Password Spraying; T1083 File and Directory Discovery;
+T1059.004 Command and Scripting Interpreter: Unix Shell. Sigma tactic tags: initial-access,
+execution, credential-access, discovery.

@@ -218,10 +218,12 @@ EVASIONS: tuple[Evasion, ...] = (
     Evasion(
         "late-in-a-comment",
         (stored("late-in-a-comment", _LATE_PAYLOAD, "the payload starts after 200 characters"),),
+        reaches_vulnerability=True,
     ),
     Evasion(
         "unlisted-handler",
         (reflected("unlisted-handler", _UNLISTED_HANDLER, "a handler the detector does not list"),),
+        reaches_vulnerability=True,
     ),
     Evasion(
         "triple-encoded",
@@ -237,5 +239,6 @@ EVASIONS: tuple[Evasion, ...] = (
                 note="three rounds of percent-encoding",
             ),
         ),
+        reaches_vulnerability=False,
     ),
 )

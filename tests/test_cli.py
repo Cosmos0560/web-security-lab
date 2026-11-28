@@ -85,10 +85,14 @@ def test_detect_text(attack_logs: tuple[Path, Path]) -> None:
     code, text = run_cli(["detect", str(access), "--app-log", str(app)])
     assert code == 0
     lines = text.splitlines()
-    assert lines[0].startswith("WEBLAB-SQLI-001 high 2026-11-01T09:30:00+00:00 203.0.113.7 line 1:")
-    assert lines[-1] == (
-        "12 alert(s) (sqli: 12); access log: 12 line(s), 0 skipped; app log: 12 line(s), 0 skipped"
+    assert lines[0].startswith(
+        "g001 WEBLAB-SQLI-001 high 203.0.113.7 2026-11-01T09:30:00+00:00 to "
+        "2026-11-01T09:30:55+00:00: 12 alerts, lines 1-12; first: "
     )
+    assert lines[1:] == [
+        "12 alert(s) in 1 group(s) (sqli: 12); access log: 12 line(s), 0 skipped; "
+        "app log: 12 line(s), 0 skipped"
+    ]
 
 
 def test_detect_json_and_fail_on_alert(attack_logs: tuple[Path, Path]) -> None:
@@ -97,6 +101,7 @@ def test_detect_json_and_fail_on_alert(attack_logs: tuple[Path, Path]) -> None:
     assert code == 1
     alerts = json.loads(text)
     assert [a["access_lines"] for a in alerts] == [[line] for line in range(1, 13)]
+    assert {a["group_id"] for a in alerts} == {"g001"}
     assert alerts[0]["source_file"] == access.as_posix()
 
 
@@ -143,7 +148,7 @@ def seed_root(root: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "files"),
     [
-        pytest.param(["gen-logs"], 42, marks=pytest.mark.slow),
+        pytest.param(["gen-logs"], 45, marks=pytest.mark.slow),
         (["diff"], 6),
         (["eval", "--write-readme"], 2),
     ],
@@ -179,12 +184,12 @@ def test_eval_prints_the_table() -> None:
     code, text = run_cli(["eval"])
     assert code == 0
     assert text.splitlines()[2:] == [
-        "| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 | 0 / 4 |",
-        "| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 | 0 / 3 |",
-        "| brute_force | 111 | 111 | 100.0% | 42 | 0 | 0.0% | 0 / 35 | 0 / 7 |",
-        "| idor | 56 | 53 | 94.6% | 58 | 0 | 0.0% | 0 / 45 | 2 / 3 |",
-        "| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 | 0 / 3 |",
-        "| cmdi | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 21 | 0 / 5 |",
+        "| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 | 0 / 2 | 0 / 2 |",
+        "| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 | 0 / 2 | 0 / 1 |",
+        "| brute_force | 111 | 111 | 100.0% | 42 | 0 | 0.0% | 0 / 35 | 0 / 7 | 0 / 0 |",
+        "| idor | 56 | 53 | 94.6% | 58 | 0 | 0.0% | 0 / 45 | 2 / 3 | 0 / 0 |",
+        "| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 | 0 / 0 | 0 / 3 |",
+        "| cmdi | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 21 | 0 / 4 | 0 / 1 |",
     ]
 
 
@@ -196,9 +201,10 @@ def test_detect_stored_xss_needs_the_app_log(tmp_path: Path) -> None:
     _, alone = run_cli(["detect", str(access), "--class", "xss"])
     _, paired = run_cli(["detect", str(access), "--app-log", str(app), "--class", "xss"])
     assert "WEBLAB-XSS-002" not in alone
-    assert alone.splitlines()[-1].startswith("10 alert(s) (xss: 10)")
-    assert paired.count("WEBLAB-XSS-002") == 4
-    assert paired.splitlines()[-1].startswith("14 alert(s) (xss: 14)")
+    assert alone.splitlines()[-1].startswith("10 alert(s) in 1 group(s) (xss: 10)")
+    assert paired.count("WEBLAB-XSS-002") == 1
+    assert "4 alerts, lines 11-14;" in paired
+    assert paired.splitlines()[-1].startswith("14 alert(s) in 2 group(s) (xss: 14)")
 
 
 def test_eval_without_markers_and_bad_root(tmp_path: Path) -> None:

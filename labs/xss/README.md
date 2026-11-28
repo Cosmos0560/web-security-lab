@@ -138,8 +138,8 @@ script, in case an escape is missed somewhere. The comment is stored as sent and
 | [T1189](https://attack.mitre.org/techniques/T1189/) Drive-by Compromise | a visitor is compromised by loading a page that carries the attacker's script |
 | [T1059.007](https://attack.mitre.org/techniques/T1059/007/) Command and Scripting Interpreter: JavaScript | the injected code runs in the browser's JavaScript engine |
 
-Tactics: initial access, execution. The ids are re-checked by the owner against the current ATT&CK
-release in P6.
+Tactics: initial access, execution. The owner checks the ids against the current ATT&CK release
+before a release; the gate checks only their format.
 
 ## What it can't do
 
@@ -158,9 +158,16 @@ release in P6.
 Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
 [logs/evasion.app.jsonl](logs/evasion.app.jsonl)), three samples: a payload after the first 200
 characters of a comment, a handler outside the detector's list and three rounds of
-percent-encoding. None is flagged. The first two reach the page unescaped on the vulnerable app; the
-third gets nowhere there. No sample: DOM-based XSS, script-block and unquoted-attribute contexts, a
-body, header or cookie the app does not read, other encodings and obfuscated JavaScript.
+percent-encoding. None is flagged. No sample: DOM-based XSS, script-block and unquoted-attribute
+contexts, a body, header or cookie the app does not read, other encodings and obfuscated
+JavaScript.
+
+A sample works when it gets what it is after on the vulnerable toy app (here: its markup arrives in
+the page unescaped). A working sample that is not flagged is a real blind spot; the others are only
+attempts the detector does not see.
+
+- Work on the toy app: `late-in-a-comment`, `unlisted-handler`.
+- Do not work on the toy app: `triple-encoded`.
 
 ## SOC triage checklist
 

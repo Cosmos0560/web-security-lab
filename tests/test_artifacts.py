@@ -14,7 +14,7 @@ from webseclab import artifacts
 from webseclab.artifacts import Group, Kind
 from webseclab.classes.catalog import CLASSES, entry
 from webseclab.detect.registry import detectors_for
-from webseclab.metrics.rates import ClassMetrics, flagged_lines, measure, rate
+from webseclab.metrics.rates import ClassMetrics, EvasionSample, flagged_lines, measure, rate
 from webseclab.metrics.tables import (
     BEGIN,
     CAPTION,
@@ -104,12 +104,18 @@ def test_flagged_lines_and_measure() -> None:
         benign_lines=4,
         benign_alerts=[make_alert(access_lines=(2,))],
         hard_negative_lines=[2, 3],
-        # Three samples: flagged by its second line, missed, flagged by an app-log line.
+        # Four samples. Working: flagged by its second line, and missed. Not working: flagged
+        # by an app-log line, and missed.
         evasion_alerts=[make_alert(access_lines=(2,), app_lines=(5,))],
-        evasion_samples=[(1, 2), (3, 4), (5,)],
+        evasion_samples=[
+            EvasionSample((1, 2), True),
+            EvasionSample((3, 4), True),
+            EvasionSample((5,), False),
+            EvasionSample((6,), False),
+        ],
     )
     # Line 9 is out of range and ignored.
-    assert result == ClassMetrics("x", 3, 2, 4, 1, 2, 1, 3, 2)
+    assert result == ClassMetrics("x", 3, 2, 4, 1, 2, 1, 2, 1, 2, 1)
 
 
 def test_rate() -> None:
@@ -119,12 +125,16 @@ def test_rate() -> None:
 
 
 def test_metrics_table_layout() -> None:
-    table = metrics_table([ClassMetrics("sqli", 4, 4, 11, 0, 4, 0, 5, 1)])
+    table = metrics_table([ClassMetrics("sqli", 4, 4, 11, 0, 4, 0, 5, 1, 2, 0)])
     lines = table.splitlines()
     assert lines[0] == "| " + " | ".join(HEADERS) + " |"
-    assert HEADERS[-1] == "Known-evasion samples flagged / known-evasion samples"
-    assert lines[1] == "|---|---|---|---|---|---|---|---|---|"
-    assert lines[2] == "| sqli | 4 | 4 | 100.0% | 11 | 0 | 0.0% | 0 / 4 | 1 / 5 |"
+    assert HEADERS[-2:] == (
+        "Working evasion samples flagged / working evasion samples (the rest are blind spots)",
+        "Non-working evasion samples flagged / non-working evasion samples",
+    )
+    assert lines[1] == "|---|---|---|---|---|---|---|---|---|---|"
+    assert lines[2] == "| sqli | 4 | 4 | 100.0% | 11 | 0 | 0.0% | 0 / 4 | 1 / 5 | 0 / 2 |"
+    assert "each one not flagged is a real blind spot" in CAPTION
     block = metrics_block([])
     assert block.startswith(BEGIN + "\n" + CAPTION + "\n\n")
     assert block.endswith(END)
@@ -198,6 +208,9 @@ def test_no_drift_after_generation(tmp_path: Path) -> None:
         "labs/sqli/alert.example.json",
         "labs/sqli/logs/evasion.access.log",
         "labs/idor/logs/evasion.app.jsonl",
+        "examples/demo/access.log",
+        "examples/demo/app.jsonl",
+        "examples/demo/expected-detect.txt",
         "README.md",
         "docs/owasp-mapping.md",
     ],
@@ -219,7 +232,7 @@ def test_a_manual_edit_is_drift(tmp_path: Path, relative: str) -> None:
 # One hand-edited cell per generated table: a better-looking number, a different category.
 TABLE_EDITS = (
     ("README.md", "| 56 | 53 | 94.6% |", "| 56 | 56 | 100.0% |"),
-    ("README.md", "| 2 / 3 |", "| 0 / 3 |"),
+    ("README.md", "| 2 / 3 |", "| 3 / 3 |"),
     ("README.md", "| cmdi | A03:2021 Injection |", "| cmdi | A01:2021 Broken Access Control |"),
     ("docs/owasp-mapping.md", "T1189, T1059.007", "T1189"),
 )

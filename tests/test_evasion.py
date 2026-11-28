@@ -8,16 +8,21 @@ either direction fails here, so the writeup and the detectors cannot drift apart
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 
 from webseclab import artifacts
 from webseclab.artifacts import Kind
 from webseclab.classes.catalog import CLASSES, ClassEntry, entry
-from webseclab.classes.scenarios import Evasion, Scenario, run
-from webseclab.logs.formats import pairing_mismatches
+from webseclab.classes.scenarios import Evasion, Scenario, ScenarioResult, run
+from webseclab.lab.seed import ADMIN_ROLE, HIDDEN_MARKER, OUTSIDE_ROOT_MARKER
+from webseclab.logs.formats import Event, pairing_mismatches
 from webseclab.wsgi.app import Variant
 
 REPO = Path(__file__).resolve().parent.parent
@@ -80,6 +85,100 @@ PINNED: dict[str, dict[str, tuple[str, frozenset[str]]]] = {
 }
 
 
+# The samples that get what they are after on the VULNERABLE app (`reaches_vulnerability`).
+# Every other sample is only an attempt on this toy app.
+WORKS: dict[str, set[str]] = {
+    "sqli": {"lone-quote", "comment-whitespace"},
+    "xss": {"late-in-a-comment", "unlisted-handler"},
+    "brute_force": {
+        "many-addresses",
+        "low-and-slow",
+        "bursts-below-threshold",
+        "spray-from-many-addresses",
+        "right-first-time",
+        "late-sign-in",
+        "untried-account",
+    },
+    "idor": {"spread-over-sessions", "low-and-slow", "administrator-account"},
+    "path_traversal": set(),
+    "cmdi": {"unlisted-command", "disguised-name", "argument-injection", "redirection"},
+}
+
+
+# The samples the FIXED app lets through as well (`works_on_fixed`), and the words their writeups
+# mark them with.
+ALSO_ON_FIXED: dict[str, set[str]] = {
+    "brute_force": {
+        "spray-from-many-addresses",
+        "right-first-time",
+        "late-sign-in",
+        "untried-account",
+    },
+    "idor": {"administrator-account"},
+}
+FIXED_APP_MARKER = (
+    "also works on the fixed app: needs controls outside this fix "
+    "(e.g. MFA, credential-stuffing defences)"
+)
+
+
+def _sql_reached(results: list[ScenarioResult]) -> bool:
+    # The input changed the SQL: an engine error, or rows the search must not return.
+    return any(
+        r.response.status == 500
+        or HIDDEN_MARKER in r.response.text
+        or ADMIN_ROLE in r.response.text
+        for r in results
+    )
+
+
+def _markup_reached(results: list[ScenarioResult]) -> bool:
+    markup = ("<script>alert(1)</script>", "onmouseleave=alert(1)>")
+    return any(m in r.response.text for r in results for m in markup)
+
+
+def _guesses_were_checked(results: list[ScenarioResult]) -> bool:
+    # No guess is refused unread: every answer says what was wrong, or signs the guesser in.
+    verdicts = ("Signed in.", "Wrong password.", "No such user.")
+    return all(any(v in r.response.text for v in verdicts) for r in results)
+
+
+def _someone_elses_invoice(results: list[ScenarioResult]) -> bool:
+    signed_in: dict[str, str] = {}
+    served = False
+    for r in results:
+        if r.scenario.target == "/login":
+            signed_in[r.scenario.session] = parse_qs(r.scenario.body.decode())["username"][0]
+        elif r.response.status == 200:
+            owner = json.loads(r.response.body)["owner"]
+            served = served or owner != signed_in[r.scenario.session]
+    return served
+
+
+def _left_the_root(results: list[ScenarioResult]) -> bool:
+    return any(OUTSIDE_ROOT_MARKER in r.response.text for r in results)
+
+
+def _command_line_changed(results: list[ScenarioResult]) -> bool:
+    # A second command, or the one command given an option or a redirection target.
+    return any(
+        r.response.text.count("simulated ") >= 2
+        or "reply from -h (" in r.response.text
+        or "reply from out.txt (" in r.response.text
+        for r in results
+    )
+
+
+SHOWS_THE_EFFECT: dict[str, Callable[[list[ScenarioResult]], bool]] = {
+    "sqli": _sql_reached,
+    "xss": _markup_reached,
+    "brute_force": _guesses_were_checked,
+    "idor": _someone_elses_invoice,
+    "path_traversal": _left_the_root,
+    "cmdi": _command_line_changed,
+}
+
+
 def _ids(item: ClassEntry) -> str:
     return item.info.class_id
 
@@ -129,6 +228,72 @@ def test_the_outcome_of_every_sample(item: ClassEntry) -> None:
         assert flagged_by == PINNED[item.info.class_id][name][1], name
 
 
+def test_which_samples_work_is_pinned_per_sample() -> None:
+    found = {
+        item.info.class_id: {s.name for s in item.evasions if s.reaches_vulnerability}
+        for item in CLASSES
+    }
+    assert found == WORKS
+
+
+@pytest.mark.parametrize("item", CLASSES, ids=_ids)
+def test_a_sample_works_exactly_when_the_vulnerable_app_shows_it(item: ClassEntry) -> None:
+    """The attribute against the app itself: what each answer shows, not what the sample claims."""
+    results, _ = run(artifacts.evasion_requests(item), Variant.VULNERABLE, start=item.evasion_start)
+    answers = iter(results)
+    for sample in item.evasions:
+        mine = [next(answers) for _ in sample.requests]
+        shown = SHOWS_THE_EFFECT[item.info.class_id](mine)
+        assert shown is sample.reaches_vulnerability, sample.name
+
+
+@pytest.mark.reads_repository
+@pytest.mark.parametrize("item", CLASSES, ids=_ids)
+def test_the_writeup_lists_which_samples_work(item: ClassEntry) -> None:
+    text = (REPO / "labs" / item.info.class_id / "README.md").read_text(encoding="utf-8")
+    for label, reaches in (("Work on the toy app", True), ("Do not work on the toy app", False)):
+        listed = re.findall(rf"^- {label}: (.+(?:\n  .+)*)", text, re.MULTILINE)
+        assert len(listed) == 1, label
+        names = [s.name for s in item.evasions if s.reaches_vulnerability is reaches]
+        assert re.findall(r"`([a-z0-9-]+)`", listed[0]) == names, label
+        assert names or listed[0] == "none.", label
+
+
+def test_which_samples_work_on_the_fixed_app_is_pinned_per_sample() -> None:
+    for item in CLASSES:
+        marked = [s for s in item.evasions if s.works_on_fixed]
+        assert {s.name for s in marked} == ALSO_ON_FIXED.get(item.info.class_id, set())
+        assert all(s.reaches_vulnerability for s in marked)
+
+
+@pytest.mark.parametrize("item", CLASSES, ids=_ids)
+def test_a_sample_is_marked_exactly_when_the_fixed_app_lets_it_through(item: ClassEntry) -> None:
+    """Only the requests the sample is about count: the fixed app throttles the burst before a
+    late sign-in, and lets the sign-in through."""
+    results, sink = run(artifacts.evasion_requests(item), Variant.FIXED, start=item.evasion_start)
+    answers = iter(zip(results, sink.app, strict=True))
+    for sample in item.evasions:
+        mine = [next(answers) for _ in sample.requests]
+        if item.info.class_id == "brute_force":
+            # One message for every refusal: only the app log says a guess was never checked.
+            through = all(mine[i][1].event is not Event.AUTH_THROTTLED for i in sample.targets)
+        else:
+            through = SHOWS_THE_EFFECT[item.info.class_id]([result for result, _ in mine])
+        assert through is sample.works_on_fixed, sample.name
+
+
+@pytest.mark.reads_repository
+@pytest.mark.parametrize("item", CLASSES, ids=_ids)
+def test_the_writeup_marks_the_samples_that_work_on_the_fixed_app(item: ClassEntry) -> None:
+    text = (REPO / "labs" / item.info.class_id / "README.md").read_text(encoding="utf-8")
+    words = " ".join(text.split())
+    names = [s.name for s in item.evasions if s.works_on_fixed]
+    assert words.count(FIXED_APP_MARKER) == (1 if names else 0)
+    if names:
+        listed = words.split(f'Marked "{FIXED_APP_MARKER}": ', 1)[1].split(".", 1)[0]
+        assert re.findall(r"`([a-z0-9-]+)`", listed) == names
+
+
 @pytest.mark.parametrize("variant", list(Variant))
 @pytest.mark.parametrize("item", CLASSES, ids=_ids)
 def test_every_request_is_answered_as_the_sample_says(item: ClassEntry, variant: Variant) -> None:
@@ -160,18 +325,28 @@ def test_a_burst_around_a_missed_sign_in_is_still_flagged() -> None:
 def test_evasion_lines_are_in_none_of_the_other_counts(item: ClassEntry) -> None:
     full = artifacts.class_metrics(item)
     bare = artifacts.class_metrics(replace(item, evasions=()))
-    assert (bare.evasion_samples, bare.evasion_samples_flagged) == (0, 0)
-    assert replace(full, evasion_samples=0, evasion_samples_flagged=0) == bare
-    assert full.evasion_samples == len(item.evasions)
-    expected = sum(bool(rules) for _, rules in PINNED[item.info.class_id].values())
-    assert full.evasion_samples_flagged == expected
+    without = replace(
+        full, working_samples=0, working_flagged=0, failing_samples=0, failing_flagged=0
+    )
+    assert without == bare
+    class_id = item.info.class_id
+    works = WORKS[class_id]
+    flagged = {name for name, (_, rules) in PINNED[class_id].items() if rules}
+    assert (full.working_samples, full.working_flagged) == (len(works), len(flagged & works))
+    assert (full.failing_samples, full.failing_flagged) == (
+        len(item.evasions) - len(works),
+        len(flagged - works),
+    )
 
 
 def test_sample_lines_follow_the_order_of_the_requests() -> None:
     request = Scenario(name="r", target="/", client_ip="203.0.113.1")
     item = replace(
         entry("sqli"),
-        evasions=(Evasion("a", (request, request)), Evasion("b", (request, request), about=(1,))),
+        evasions=(
+            Evasion("a", (request, request), reaches_vulnerability=True),
+            Evasion("b", (request, request), reaches_vulnerability=False, about=(1,)),
+        ),
     )
     assert artifacts.evasion_lines(item) == {"a": (1, 2), "b": (4,)}
     assert artifacts.evasion_requests(item) == (request,) * 4

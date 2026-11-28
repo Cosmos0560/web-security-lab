@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -77,9 +78,13 @@ class Alert:
         }
 
 
-def alerts_json(alerts: list[Alert] | tuple[Alert, ...]) -> str:
-    """A JSON array of alerts, two-space indented, ASCII only, ending with LF."""
-    return json.dumps([a.to_dict() for a in alerts], indent=2, ensure_ascii=True) + "\n"
+def alerts_json(alerts: Sequence[Alert], group_ids: Sequence[str] | None = None) -> str:
+    """A JSON array of alerts, two-space indented, ASCII only, ending with LF. With `group_ids`
+    (one per alert) each object starts with its `group_id`."""
+    objects = [alert.to_dict() for alert in alerts]
+    if group_ids is not None:
+        objects = [{"group_id": g, **o} for g, o in zip(group_ids, objects, strict=True)]
+    return json.dumps(objects, indent=2, ensure_ascii=True) + "\n"
 
 
 def alert_json(alert: Alert) -> str:

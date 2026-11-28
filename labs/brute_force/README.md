@@ -181,8 +181,8 @@ samples.
 | [T1110.003](https://attack.mitre.org/techniques/T1110/003/) Brute Force: Password Spraying | one password tried over many names from one address |
 
 Tactic: credential access. Both AUTH rules carry both ids: they count failures per address and do
-not tell the two apart (the `evidence` of AUTH-001, one name or many, does). The ids are re-checked
-by the owner against the current ATT&CK release in P6.
+not tell the two apart (the `evidence` of AUTH-001, one name or many, does). The owner checks the
+ids against the current ATT&CK release before a release; the gate checks only their format.
 
 ## What it can't do
 
@@ -220,6 +220,20 @@ burst never tried. None is flagged. In the last two the burst itself raises WEBL
 sample is about the sign-in. No sample: a login that fails with a 200 or another way to
 authenticate (the toy app has neither), and the Splunk bucket boundary (the Sigma rule is not
 measured).
+
+A sample works when it gets what it is after on the vulnerable toy app: every one of its guesses is
+checked (none is refused unread), or its sign-in succeeds. A working sample that is not flagged is a
+real blind spot. All seven work here. Four of them also get through on the fixed app, whose throttle
+does not claim to stop them: it counts failures, per account and per address, over five minutes. For
+`late-sign-in` and `untried-account` it is the sign-in that gets through; the burst before it is
+still throttled there.
+
+- Work on the toy app: `many-addresses`, `low-and-slow`, `bursts-below-threshold`,
+  `spray-from-many-addresses`, `right-first-time`, `late-sign-in`, `untried-account`.
+- Do not work on the toy app: none.
+- Marked "also works on the fixed app: needs controls outside this fix (e.g. MFA,
+  credential-stuffing defences)": `spray-from-many-addresses`, `right-first-time`, `late-sign-in`,
+  `untried-account`.
 
 ## SOC triage checklist
 
