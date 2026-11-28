@@ -142,8 +142,8 @@ def seed_root(root: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "files"),
     [
-        (["gen-logs"], 15),
-        (["diff"], 3),
+        (["gen-logs"], 25),
+        (["diff"], 5),
         (["eval", "--write-readme"], 1),
     ],
 )
@@ -180,6 +180,8 @@ def test_eval_prints_the_table() -> None:
     assert text.splitlines()[2:] == [
         "| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 |",
         "| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 |",
+        "| brute_force | 35 | 33 | 94.3% | 36 | 0 | 0.0% | 0 / 29 |",
+        "| idor | 56 | 53 | 94.6% | 58 | 0 | 0.0% | 0 / 45 |",
         "| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 |",
     ]
 

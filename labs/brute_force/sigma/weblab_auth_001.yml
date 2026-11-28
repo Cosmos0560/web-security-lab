@@ -1,0 +1,55 @@
+title: Failed login at the toy app
+id: 1f6c9a52-3b84-4d17-9e65-2a8c4f0b7d31
+status: experimental
+description: >-
+  Base rule of WEBLAB-AUTH-001. One POST to the login answered with 401. One failed login is normal;
+  this rule exists for the correlation below and is not an alert on its own.
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: POST
+    cs-uri-stem: /login
+    sc-status: 401
+  condition: selection
+fields:
+  - c-ip
+  - cs-uri-stem
+  - sc-status
+level: informational
+---
+title: Repeated failed logins from one address
+id: 8d2e5b17-6a49-4c03-b1f8-95d7e3a2c640
+status: experimental
+description: >-
+  WEBLAB-AUTH-001. Ten or more failed logins from one client address within two minutes. Written for
+  the web-security-lab toy app.
+references:
+  - https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/
+  - https://cwe.mitre.org/data/definitions/307.html
+  - https://attack.mitre.org/techniques/T1110/001/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - 1f6c9a52-3b84-4d17-9e65-2a8c4f0b7d31
+  group-by:
+    - c-ip
+  timespan: 2m
+  condition:
+    gte: 10
+falsepositives:
+  - Many users behind one address who mistype at the same time
+  - A client that keeps retrying a password that was changed
+level: medium

@@ -17,14 +17,19 @@ from scripts.repo_check import (
     SigmaMeta,
     check_class_readme,
     check_classes_present,
+    check_correlation_references,
     check_drift,
     check_id_formats,
     check_registry,
-    check_sigma_rule,
+    check_sigma_file,
     class_dirs,
     level2_headings,
 )
 from webseclab import artifacts
+from webseclab.classes.brute_force.detector import SIGMA_BASE_ID as AUTH_BASE_ID
+from webseclab.classes.brute_force.detector import SIGMA_RULE_ID as AUTH_RULE_ID
+from webseclab.classes.idor.detector import SIGMA_BASE_ID as IDOR_BASE_ID
+from webseclab.classes.idor.detector import SIGMA_RULE_ID as IDOR_RULE_ID
 from webseclab.classes.path_traversal.detector import SIGMA_RULE_ID as PATH_RULE_ID
 from webseclab.classes.sqli.detector import SIGMA_RULE_ID
 from webseclab.classes.xss.detector import SIGMA_RULE_ID as XSS_RULE_ID
@@ -124,9 +129,9 @@ def test_good_id_formats(text: str) -> None:
 
 
 def test_good_rule_passes() -> None:
-    findings, meta = check_sigma_rule("r.yml", GOOD_RULE)
+    findings, metas = check_sigma_file("r.yml", GOOD_RULE)
     assert findings == []
-    assert meta == SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1190"}))
+    assert metas == [SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1190"}))]
 
 
 EMAIL_AUTHOR = "someone" + "@" + "example" + ".com"
@@ -159,15 +164,162 @@ EMAIL_AUTHOR = "someone" + "@" + "example" + ".com"
     ],
 )
 def test_bad_rules(text: str, expected: str) -> None:
-    findings, _ = check_sigma_rule("r.yml", text)
+    findings, _ = check_sigma_file("r.yml", text)
     assert expected in messages(findings)
 
 
-@pytest.mark.parametrize(("text", "expected"), [("a: [", "invalid YAML"), ("- a\n", "mapping")])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("a: [", "invalid YAML"),
+        ("- a\n", "mapping"),
+        ("", "mapping"),
+        (GOOD_RULE + "---\n- a\n", "mapping"),
+    ],
+)
 def test_unreadable_rules(text: str, expected: str) -> None:
-    findings, meta = check_sigma_rule("r.yml", text)
+    findings, metas = check_sigma_file("r.yml", text)
     assert expected in messages(findings)
-    assert meta is None
+    assert metas == []
+
+
+def test_a_non_list_fields_value_is_reported() -> None:
+    findings, _ = check_sigma_file("r.yml", GOOD_RULE.replace("fields:\n  - c-ip\n", "fields: x\n"))
+    assert "`fields` entry `x`" in messages(findings)
+
+
+# -- Sigma correlation rules (D8) ---------------------------------------------------------------
+
+CORRELATION_ID = "0b6e41d2-7f93-4a58-9c2d-5e81a3f6b704"
+GOOD_CORRELATION = f"""\
+title: c
+id: {CORRELATION_ID}
+status: experimental
+description: d
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.t1190
+correlation:
+  type: value_count
+  rules:
+    - {SIGMA_RULE_ID}
+  group-by:
+    - c-ip
+  timespan: 5m
+  condition:
+    field: cs-uri-stem
+    gte: 20
+level: high
+"""
+TWO_DOCUMENTS = GOOD_RULE + "---\n" + GOOD_CORRELATION
+
+
+def test_good_correlation_passes() -> None:
+    findings, metas = check_sigma_file("r.yml", TWO_DOCUMENTS)
+    assert findings == []
+    assert metas[1] == SigmaMeta(
+        "r.yml", CORRELATION_ID, frozenset({"t1190"}), True, (SIGMA_RULE_ID,)
+    )
+    assert check_correlation_references(metas) == []
+    event_count = GOOD_CORRELATION.replace("value_count", "event_count").replace(
+        "    field: cs-uri-stem\n", ""
+    )
+    assert check_sigma_file("r.yml", event_count)[0] == []
+
+
+def correlation(old: str, new: str) -> str:
+    assert old in GOOD_CORRELATION
+    return GOOD_CORRELATION.replace(old, new, 1)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (correlation("title: c\n", ""), "missing `title`"),
+        (correlation("level: high\n", ""), "missing `level`"),
+        (correlation(f"id: {CORRELATION_ID}", "id: not-a-uuid"), "lowercase UUID"),
+        (correlation("author: web-security-lab", f"author: {EMAIL_AUTHOR}"), "author"),
+        (correlation("attack.t1190", "attack.initial-access"), "technique tag"),
+        (correlation("attack.t1190", "attack.t119"), "neither"),
+        (correlation("level: high", "level: severe"), "`level` must be"),
+        (GOOD_CORRELATION + "logsource:\n  category: webserver\n", "has no `logsource`"),
+        (GOOD_CORRELATION + "detection:\n  condition: a\n", "has no `detection`"),
+        (GOOD_CORRELATION + "fields:\n  - Origin\n", "`fields` entry `Origin`"),
+        (correlation("type: value_count", "type: temporal"), "`type` must be one of"),
+        (correlation("type: value_count", "type: [a]"), "`type` must be one of"),
+        (correlation("  type: value_count\n", ""), "is missing `type`"),
+        (
+            correlation("  timespan: 5m\n", "  timespan: 5m\n  generate: true\n"),
+            "unexpected key `generate`",
+        ),
+        (correlation(f"rules:\n    - {SIGMA_RULE_ID}", "rules: []"), "non-empty list of rule"),
+        (correlation(f"  rules:\n    - {SIGMA_RULE_ID}\n", ""), "is missing `rules`"),
+        (correlation("group-by:\n    - c-ip", "group-by: c-ip"), "`group-by` must be"),
+        (correlation("    - c-ip", "    - session_id"), "`group-by` field `session_id`"),
+        (correlation("    - c-ip", "    - {a: b}"), "not in the webserver taxonomy"),
+        (correlation("timespan: 5m", "timespan: five"), "`timespan` must be"),
+        (correlation("timespan: 5m", "timespan: 0m"), "`timespan` must be"),
+        (correlation("field: cs-uri-stem", "field: invoice_id"), "`condition.field` `invoice_id`"),
+        (correlation("    field: cs-uri-stem\n", ""), "`condition.field` `None`"),
+        (correlation("type: value_count", "type: event_count"), "only value_count takes"),
+        (correlation("    gte: 20\n", ""), "needs operators"),
+        (correlation("gte: 20", "atleast: 20"), "needs operators"),
+        (correlation("gte: 20", "gte: many"), "`condition.gte` must be a positive integer"),
+        (correlation("gte: 20", "gte: 0"), "`condition.gte` must be a positive integer"),
+        (correlation("gte: 20", "gte: true"), "`condition.gte` must be a positive integer"),
+        (
+            correlation("condition:\n    field: cs-uri-stem\n    gte: 20", "condition: x"),
+            "`condition` must be a mapping",
+        ),
+        (
+            GOOD_CORRELATION.split("correlation:\n")[0] + "correlation: x\nlevel: high\n",
+            "`correlation` must be a mapping",
+        ),
+    ],
+)
+def test_bad_correlations(text: str, expected: str) -> None:
+    findings, _ = check_sigma_file("r.yml", text)
+    assert expected in messages(findings)
+
+
+def test_a_correlation_must_refer_to_an_existing_normal_rule() -> None:
+    _, alone = check_sigma_file("r.yml", GOOD_CORRELATION)
+    assert "unknown rule id" in messages(check_correlation_references(alone))
+    # Referring to a correlation (here: itself) is not referring to a rule.
+    _, selfish = check_sigma_file("r.yml", correlation(SIGMA_RULE_ID, CORRELATION_ID))
+    assert "unknown rule id" in messages(check_correlation_references(selfish))
+
+
+def test_normal_rules_are_not_loosened_by_the_correlation_checks() -> None:
+    # Adding a `correlation` key does not turn off the checks a normal rule has: it is then refused
+    # for still having a logsource and a detection.
+    text = GOOD_RULE + "correlation:\n  type: event_count\n"
+    findings, _ = check_sigma_file("r.yml", text)
+    assert "has no `logsource`" in messages(findings)
+    assert "has no `detection`" in messages(findings)
+
+
+def test_dangling_and_duplicate_ids_across_class_folders(tmp_path: Path) -> None:
+    make_class(tmp_path, "one", TWO_DOCUMENTS)
+    make_class(tmp_path, "two", GOOD_CORRELATION.replace(SIGMA_RULE_ID, XSS_RULE_ID))
+    code, text = run_main(tmp_path)
+    assert code == 1
+    assert "labs/two/sigma/rule.yml:0: sigma-meta: correlation refers to unknown rule id" in text
+    assert "sigma-meta: duplicate id, also in labs/one/sigma/rule.yml" in text
+
+
+def test_references_urls_are_allowed_in_every_document_of_a_rule_file() -> None:
+    # Built from parts: tests/ itself holds synthetic data only (D21).
+    url = "https://" + "attack.mitre" + ".org/techniques/T1190/"
+    link = f"references:\n  - {url}\n"
+    text = GOOD_RULE + link + "---\n" + GOOD_CORRELATION + link
+    assert repo_check.check_text("labs/x/sigma/r.yml", text) == []
+    elsewhere = text.replace("description: d\n", f"description: {url}\n")
+    assert [f.check for f in repo_check.check_text("labs/x/sigma/r.yml", elsewhere)] == [
+        "domain",
+        "domain",
+    ]
 
 
 # -- folders ------------------------------------------------------------------------------------
@@ -223,6 +375,10 @@ def test_is_this_repository(tmp_path: Path) -> None:
 OTHER_RULES = (
     SigmaMeta("x.yml", XSS_RULE_ID, frozenset({"t1189", "t1059.007"})),
     SigmaMeta("p.yml", PATH_RULE_ID, frozenset({"t1190", "t1083"})),
+    SigmaMeta("a.yml", AUTH_RULE_ID, frozenset({"t1110.001"}), True, (AUTH_BASE_ID,)),
+    SigmaMeta("a.yml", AUTH_BASE_ID, frozenset({"t1110.001"})),
+    SigmaMeta("i.yml", IDOR_RULE_ID, frozenset({"t1190"}), True, (IDOR_BASE_ID,)),
+    SigmaMeta("i.yml", IDOR_BASE_ID, frozenset({"t1190"})),
 )
 
 
@@ -235,11 +391,21 @@ def test_registry_cross_check() -> None:
     assert f"WEBLAB-SQLI-001: Sigma rule {SIGMA_RULE_ID} not found" in messages(missing)
 
 
+def test_a_correlation_rule_must_carry_the_detectors_tags() -> None:
+    good = SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1190"}))
+    others = [meta for meta in OTHER_RULES if meta.rule_id != IDOR_RULE_ID]
+    wrong = SigmaMeta("i.yml", IDOR_RULE_ID, frozenset({"t1083"}), True, (IDOR_BASE_ID,))
+    assert "differ from WEBLAB-IDOR-002's ['t1190']" in messages(
+        check_registry([good, *others, wrong])
+    )
+
+
 def test_every_catalog_class_needs_a_folder() -> None:
-    folders = [f"labs/{name}/README.md" for name in ("sqli", "xss", "path_traversal")]
+    names = ("sqli", "xss", "brute_force", "idor", "path_traversal")
+    folders = [f"labs/{name}/README.md" for name in names]
     assert check_classes_present(folders) == []
     assert "catalog class has no folder" in messages(check_classes_present([]))
-    (finding,) = check_classes_present(folders[:2])
+    (finding,) = check_classes_present(folders[:-1])
     assert finding.path == "labs/path_traversal"
 
 

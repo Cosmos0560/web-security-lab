@@ -13,7 +13,8 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from webseclab.lab.state import AppState
+from webseclab.lab.sessions import SESSION_COOKIE
+from webseclab.lab.state import PBKDF2_ITERATIONS, AppState
 from webseclab.logs.formats import (
     AccessRecord,
     AppRecord,
@@ -55,6 +56,12 @@ class SteppingClock:
         self._next = moment + self._step
         return moment
 
+    def advance(self, seconds: int) -> None:
+        """Let `seconds` pass before the next reading (time moves only forward)."""
+        if seconds < 0:
+            raise ValueError("a clock does not go back")
+        self._next += timedelta(seconds=seconds)
+
 
 @dataclass(slots=True)
 class LogSink:
@@ -86,12 +93,19 @@ def index_routes(state: AppState) -> list[Route]:
 class ToyApp:
     """The WSGI callable returned by `make_app`. Exposes `.state`, `.sink` and `.variant`."""
 
-    def __init__(self, variant: Variant, *, clock: Clock, sink: LogSink) -> None:
+    def __init__(
+        self,
+        variant: Variant,
+        *,
+        clock: Clock,
+        sink: LogSink,
+        password_iterations: int = PBKDF2_ITERATIONS,
+    ) -> None:
         # Imported here: the class modules import the WSGI helpers, not the other way round.
         from webseclab.classes.catalog import CLASSES
 
         self.variant = variant
-        self.state = AppState()
+        self.state = AppState(password_iterations)
         self.sink = sink
         self.router = Router(index_routes(self.state))
         for entry in CLASSES:
@@ -111,12 +125,16 @@ class ToyApp:
         request_id = self.state.next_request_id()
         log = self.state.log
         log.begin()
+        cookie = request.cookie(SESSION_COOKIE)
+        self.state.begin_request(environ[TIMESTAMP_KEY], self.state.sessions.get(cookie))
         try:
             response = self._respond(request)
             pending = log.finish()
         except BaseException:
             log.abort()
             raise
+        # Read after the handler: a successful login belongs to the session it just created.
+        session = self.state.request.session
         self.sink.app.append(
             AppRecord(
                 ts=environ[TIMESTAMP_KEY],
@@ -127,8 +145,8 @@ class ToyApp:
                 method=request.method,
                 target=request.raw_target,
                 status=response.status,
-                user=None,
-                session_id=None,
+                user=session.username if session is not None else None,
+                session_id=session.session_id if session is not None else None,
                 detail=pending.detail,
             )
         )
@@ -150,11 +168,16 @@ class ToyApp:
 
 
 def make_app(
-    variant: Variant, *, clock: Clock | None = None, sink: LogSink | None = None
+    variant: Variant,
+    *,
+    clock: Clock | None = None,
+    sink: LogSink | None = None,
+    password_iterations: int = PBKDF2_ITERATIONS,
 ) -> ToyApp:
     """A fresh toy app. Without a clock, the D18 stepping clock; without a sink, a new one."""
     return ToyApp(
         variant,
         clock=clock if clock is not None else SteppingClock(),
         sink=sink if sink is not None else LogSink(),
+        password_iterations=password_iterations,
     )

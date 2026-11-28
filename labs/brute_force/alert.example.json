@@ -1,0 +1,43 @@
+{
+  "rule_id": "WEBLAB-AUTH-001",
+  "rule_name": "Repeated failed logins from one address",
+  "class_id": "brute_force",
+  "severity": "medium",
+  "timestamp": "2026-11-01T12:30:00+00:00",
+  "src_ip": "203.0.113.50",
+  "user": "alice",
+  "session_id": null,
+  "method": "POST",
+  "target": "/login",
+  "user_agent": "Mozilla/5.0 (synthetic; attacker)",
+  "http_status": 401,
+  "source_file": "labs/brute_force/logs/attack.access.log",
+  "access_lines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "app_lines": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "evidence": "11 failed logins over 50 s; user names: alice",
+  "message": "11 failed logins from 203.0.113.50 over 50 s"
+}

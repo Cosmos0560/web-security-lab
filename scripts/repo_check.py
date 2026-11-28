@@ -23,7 +23,7 @@ import ipaddress
 import re
 import sys
 import tomllib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -176,6 +176,23 @@ SIGMA_REQUIRED_KEYS = (
     "detection",
     "level",
 )
+# A correlation document (Sigma 2.0, PLAN.md D8) has no logsource and no detection block.
+CORRELATION_REQUIRED_KEYS = (
+    "title",
+    "id",
+    "status",
+    "description",
+    "author",
+    "date",
+    "tags",
+    "correlation",
+    "level",
+)
+CORRELATION_KEYS = frozenset({"type", "rules", "group-by", "timespan", "condition"})
+# Only the two types this project ships; another one needs its own checks here first.
+CORRELATION_TYPES = frozenset({"event_count", "value_count"})
+CORRELATION_OPERATORS = frozenset({"gt", "gte", "lt", "lte", "eq"})
+TIMESPAN = re.compile(r"[1-9][0-9]*[smhd]")
 SIGMA_LEVELS = frozenset({"informational", "low", "medium", "high", "critical"})
 UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 ATTACK_TECHNIQUE_TAG = re.compile(r"attack\.(t[0-9]{4}(?:\.[0-9]{3})?)")
@@ -336,13 +353,14 @@ def sigma_reference_spans(text: str) -> list[tuple[int, int]]:
     """Character spans of the items of a rule's top-level `references:` list, from the YAML parse
     tree: a comment, another key or a nested `references` gives no span."""
     try:
-        document = yaml.compose(text, Loader=yaml.SafeLoader)
+        # A rule file may hold several documents (a base rule and its correlation).
+        documents = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
     except yaml.YAMLError:
-        return []
-    if not isinstance(document, yaml.MappingNode):
         return []
     return [
         (item.start_mark.index, item.end_mark.index)
+        for document in documents
+        if isinstance(document, yaml.MappingNode)
         for key, value in document.value
         if key.value == "references" and isinstance(value, yaml.SequenceNode)
         for item in value.value
@@ -562,27 +580,40 @@ class SigmaMeta:
     path: str
     rule_id: str
     techniques: frozenset[str]
+    correlation: bool = False
+    references_rules: tuple[str, ...] = ()
 
 
-def check_sigma_rule(path: str, text: str) -> tuple[list[Finding], SigmaMeta | None]:
-    """Metadata invariants of one Sigma rule (PLAN.md section 6.1 step 6, D7)."""
+def check_sigma_file(path: str, text: str) -> tuple[list[Finding], list[SigmaMeta]]:
+    """Metadata invariants of every document in one Sigma file (PLAN.md section 6.1 step 6, D7,
+    D8). A document with a `correlation` key is a correlation rule; every other one is a normal
+    rule."""
     try:
-        rule = yaml.safe_load(text)
+        documents = list(yaml.safe_load_all(text))
     except yaml.YAMLError as error:
-        return [Finding(path, 0, "sigma-meta", f"invalid YAML: {error}")], None
-    if not isinstance(rule, dict):
-        return [Finding(path, 0, "sigma-meta", "a rule is a YAML mapping")], None
+        return [Finding(path, 0, "sigma-meta", f"invalid YAML: {error}")], []
+    if not documents or not all(isinstance(document, dict) for document in documents):
+        return [Finding(path, 0, "sigma-meta", "a rule is a YAML mapping")], []
     findings: list[Finding] = []
+    metas: list[SigmaMeta] = []
+    for document in documents:
+        problems: list[str] = []
+        if "correlation" in document:
+            references = _check_correlation(document, problems.append)
+        else:
+            references = ()
+            _check_detection_rule(document, problems.append)
+        rule_id, techniques = _check_common(document, problems.append)
+        findings.extend(Finding(path, 0, "sigma-meta", message) for message in problems)
+        metas.append(SigmaMeta(path, rule_id, techniques, "correlation" in document, references))
+    return findings, metas
 
-    def add(message: str) -> None:
-        findings.append(Finding(path, 0, "sigma-meta", message))
 
+def _check_detection_rule(rule: Mapping[str, object], add: Callable[[str], None]) -> None:
+    """What only a normal rule has: logsource, detection and their fields."""
     for key in SIGMA_REQUIRED_KEYS:
         if key not in rule:
             add(f"missing `{key}`")
-    rule_id = str(rule.get("id", ""))
-    if not UUID_TEXT.fullmatch(rule_id):
-        add(f"`id` must be a lowercase UUID, found {rule_id!r}")
     logsource = rule.get("logsource")
     if not isinstance(logsource, dict) or logsource.get("category") != "webserver":
         add("`logsource` must be `category: webserver`")
@@ -591,8 +622,80 @@ def check_sigma_rule(path: str, text: str) -> tuple[list[Finding], SigmaMeta | N
     for field_name in _detection_fields(rule.get("detection")):
         if field_name not in WEBSERVER_FIELDS:
             add(f"field `{field_name}` is not in the webserver taxonomy (D7)")
-    for field_name in rule.get("fields", []) or []:
-        if field_name not in WEBSERVER_FIELDS:
+
+
+def _check_correlation(rule: Mapping[str, object], add: Callable[[str], None]) -> tuple[str, ...]:
+    """What only a correlation rule has. Returns the rule ids it refers to; whether they exist is
+    checked once every file has been read."""
+    for key in CORRELATION_REQUIRED_KEYS:
+        if key not in rule:
+            add(f"missing `{key}`")
+    for key in ("logsource", "detection"):
+        if key in rule:
+            add(f"a correlation rule has no `{key}`")
+    block = rule.get("correlation")
+    if not isinstance(block, dict):
+        add("`correlation` must be a mapping")
+        return ()
+    for key in sorted(CORRELATION_KEYS - set(block)):
+        add(f"`correlation` is missing `{key}`")
+    for key in sorted(str(key) for key in set(block) - CORRELATION_KEYS):
+        add(f"`correlation` has the unexpected key `{key}`")
+    kind = block.get("type")
+    if str(kind) not in CORRELATION_TYPES:
+        add(f"correlation `type` must be one of {sorted(CORRELATION_TYPES)}, found {kind!r}")
+    references = block.get("rules")
+    if not isinstance(references, list) or not references:
+        add("correlation `rules` must be a non-empty list of rule ids")
+        references = []
+    group_by = block.get("group-by")
+    if not isinstance(group_by, list) or not group_by:
+        add("correlation `group-by` must be a non-empty list")
+        group_by = []
+    for field_name in group_by:
+        if str(field_name) not in WEBSERVER_FIELDS:
+            add(f"`group-by` field `{field_name}` is not in the webserver taxonomy (D7)")
+    timespan = block.get("timespan")
+    if not TIMESPAN.fullmatch(str(timespan)):
+        add(f"correlation `timespan` must be like 2m or 30s, found {timespan!r}")
+    _check_correlation_condition(kind, block.get("condition"), add)
+    return tuple(str(reference) for reference in references)
+
+
+def _check_correlation_condition(
+    kind: object, condition: object, add: Callable[[str], None]
+) -> None:
+    if not isinstance(condition, dict):
+        add("correlation `condition` must be a mapping")
+        return
+    operators = {str(key) for key in condition} - {"field"}
+    if not operators or not operators <= CORRELATION_OPERATORS:
+        add(f"correlation `condition` needs operators from {sorted(CORRELATION_OPERATORS)}")
+    for key in sorted(operators):
+        value = condition[key]
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            add(f"correlation `condition.{key}` must be a positive integer, found {value!r}")
+    if kind == "value_count":
+        if str(condition.get("field")) not in WEBSERVER_FIELDS:
+            add(
+                f"value_count `condition.field` `{condition.get('field')}` is not in the "
+                "webserver taxonomy (D7)"
+            )
+    elif "field" in condition:
+        add("only value_count takes `condition.field`")
+
+
+def _check_common(
+    rule: Mapping[str, object], add: Callable[[str], None]
+) -> tuple[str, frozenset[str]]:
+    """What every document has: id, fields, author, level and ATT&CK tags."""
+    rule_id = str(rule.get("id", ""))
+    if not UUID_TEXT.fullmatch(rule_id):
+        add(f"`id` must be a lowercase UUID, found {rule_id!r}")
+    listed = rule.get("fields") or []
+    # A `fields` that is not a list is reported as one unknown field, never skipped.
+    for field_name in listed if isinstance(listed, list) else [listed]:
+        if str(field_name) not in WEBSERVER_FIELDS:
             add(f"`fields` entry `{field_name}` is not in the webserver taxonomy (D7)")
     author = rule.get("author")
     if not isinstance(author, str) or not author.strip() or EMAIL.search(author):
@@ -610,7 +713,18 @@ def check_sigma_rule(path: str, text: str) -> tuple[list[Finding], SigmaMeta | N
             add(f"ATT&CK tag `{tag_text}` is neither a technique id nor a tactic name")
     if not techniques:
         add("needs at least one `attack.tNNNN` technique tag")
-    return findings, SigmaMeta(path, rule_id, frozenset(techniques))
+    return rule_id, frozenset(techniques)
+
+
+def check_correlation_references(rules: Sequence[SigmaMeta]) -> list[Finding]:
+    """Every rule a correlation names is an existing normal rule."""
+    base = {meta.rule_id for meta in rules if not meta.correlation}
+    return [
+        Finding(meta.path, 0, "sigma-meta", f"correlation refers to unknown rule id {reference!r}")
+        for meta in rules
+        for reference in meta.references_rules
+        if reference not in base
+    ]
 
 
 def check_class_folders(root: Path, files: Sequence[str]) -> tuple[list[Finding], list[SigmaMeta]]:
@@ -630,12 +744,11 @@ def check_class_folders(root: Path, files: Sequence[str]) -> tuple[list[Finding]
         if f"{folder}/README.md" in present:
             findings.extend(check_class_readme(f"{folder}/README.md", readme.read_text("utf-8")))
         for sigma_file in sigma_files:
-            sigma_findings, meta = check_sigma_rule(
+            sigma_findings, metas = check_sigma_file(
                 sigma_file, (root / sigma_file).read_text("utf-8")
             )
             findings.extend(sigma_findings)
-            if meta is not None:
-                rules.append(meta)
+            rules.extend(metas)
     seen: dict[str, str] = {}
     for meta in rules:
         if meta.rule_id in seen:
@@ -643,6 +756,7 @@ def check_class_folders(root: Path, files: Sequence[str]) -> tuple[list[Finding]
                 Finding(meta.path, 0, "sigma-meta", f"duplicate id, also in {seen[meta.rule_id]}")
             )
         seen.setdefault(meta.rule_id, meta.path)
+    findings.extend(check_correlation_references(rules))
     return findings, rules
 
 

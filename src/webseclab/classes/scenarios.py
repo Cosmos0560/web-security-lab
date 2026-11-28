@@ -16,6 +16,10 @@ from webseclab.wsgi.testclient import DEFAULT_USER_AGENT, TestClient, TestRespon
 
 Check = Callable[[TestResponse], bool]
 
+# Scripted scenarios use a small password work factor so they run fast; the app's default is
+# `PBKDF2_ITERATIONS`. The logs do not depend on it.
+LAB_PBKDF2_ITERATIONS = 1_000
+
 
 @dataclass(frozen=True, slots=True)
 class Scenario:
@@ -32,6 +36,10 @@ class Scenario:
     vulnerable_check: Check | None = None
     fixed_check: Check | None = None
     note: str = ""
+    # Which cookie jar sends this request: two names are two browsers behind one address.
+    session: str = ""
+    # Seconds that pass before this request, on top of the fixed step.
+    wait: int = 0
 
     def check(self, variant: Variant) -> Check | None:
         return self.vulnerable_check if variant is Variant.VULNERABLE else self.fixed_check
@@ -52,11 +60,13 @@ def run(
 ) -> tuple[list[ScenarioResult], LogSink]:
     """Run the scenarios in order on a fresh app; one request per scenario, one log line each."""
     sink = LogSink()
-    app = make_app(variant, clock=SteppingClock(start, step), sink=sink)
+    clock = SteppingClock(start, step)
+    app = make_app(variant, clock=clock, sink=sink, password_iterations=LAB_PBKDF2_ITERATIONS)
     results: list[ScenarioResult] = []
-    clients: dict[tuple[str, str | None], TestClient] = {}
+    clients: dict[tuple[str, str | None, str], TestClient] = {}
     for scenario in scenarios:
-        key = (scenario.client_ip, scenario.user_agent)
+        clock.advance(scenario.wait)
+        key = (scenario.client_ip, scenario.user_agent, scenario.session)
         client = clients.get(key)
         if client is None:
             client = TestClient(app, client_ip=scenario.client_ip, user_agent=scenario.user_agent)

@@ -6,10 +6,16 @@ import sqlite3
 import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from types import MappingProxyType
 
 from webseclab.lab import db, seed, vfs
+from webseclab.lab.sessions import Session, SessionStore
 from webseclab.logs.formats import DETAIL_KEYS, DetailValue, Event, Level
+
+# PBKDF2-HMAC-SHA256 work factor of the fixed login (the OWASP password storage recommendation).
+# `make_app` takes a lower one for tests and scripted scenarios, as it takes a clock.
+PBKDF2_ITERATIONS = 600_000
 
 
 class EventProtocolError(RuntimeError):
@@ -71,18 +77,41 @@ class Comment:
     body: str
 
 
-class AppState:
-    """Everything one app instance owns. Later classes add their parts (shell, sessions)."""
+@dataclass(slots=True)
+class RequestContext:
+    """The request in progress: when it arrived (the injected clock) and who sent it."""
 
-    def __init__(self) -> None:
+    received: datetime
+    session: Session | None = None
+
+
+class AppState:
+    """Everything one app instance owns. Later classes add their parts (shell)."""
+
+    def __init__(self, password_iterations: int = PBKDF2_ITERATIONS) -> None:
         self.db: sqlite3.Connection = db.connect()
         self.log = EventLog()
         self.comments: list[Comment] = []
         self.vfs = vfs.VirtualFileSystem(seed.VFS_FILES)
+        self.sessions = SessionStore()
+        # Failed logins per ("account", name) and per ("ip", address), for throttling.
+        self.login_failures: dict[tuple[str, str], list[datetime]] = {}
+        self.password_iterations = password_iterations
+        self.password_hashes: dict[str, tuple[bytes, bytes]] = {}  # user: (salt, digest)
+        self._request: RequestContext | None = None
         self._request_counter = 0
         # Close the connection when the state goes away, so no ResourceWarning depends on when
         # (or whether) a caller remembers to close it.
         self._finalizer = weakref.finalize(self, self.db.close)
+
+    def begin_request(self, received: datetime, session: Session | None) -> None:
+        self._request = RequestContext(received, session)
+
+    @property
+    def request(self) -> RequestContext:
+        if self._request is None:
+            raise EventProtocolError("no request in progress")
+        return self._request
 
     def close(self) -> None:
         self._finalizer()

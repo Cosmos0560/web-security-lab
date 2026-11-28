@@ -1,7 +1,8 @@
 """Seed data, defined once (PLAN.md section 2.2). Everything here is synthetic.
 
-The users are role-like placeholders (`alice`, `bob`, `admin`), not people. Their passwords arrive
-with the brute-force class (P4); the SQLi class only needs names and roles.
+The users are role-like placeholders (`alice`, `bob`, `admin`), not people. Their passwords are
+obvious placeholders, defined only here. They are not secrets: they exist so the toy login has
+something to check, in this process, and nowhere else.
 """
 
 from __future__ import annotations
@@ -22,6 +23,14 @@ class Item:
 class SeedUser:
     username: str
     role: str
+    password: str
+
+
+@dataclass(frozen=True, slots=True)
+class Invoice:
+    invoice_id: int
+    owner: str
+    amount_cents: int
 
 
 # Catalog items. The four SQLi hard negatives (PLAN.md section 5) each have an item to find.
@@ -80,9 +89,21 @@ VFS_FILES: Mapping[str, bytes] = MappingProxyType(
     )
 )
 
-USERS: tuple[SeedUser, ...] = (
-    SeedUser("alice", "customer"),
-    SeedUser("bob", "customer"),
-    SeedUser("admin", "administrator"),
-)
 ADMIN_ROLE = "administrator"
+USERS: tuple[SeedUser, ...] = (
+    SeedUser("alice", "customer", "alice-placeholder-pass"),
+    SeedUser("bob", "customer", "bob-placeholder-pass"),
+    SeedUser("admin", ADMIN_ROLE, "admin-placeholder-pass"),
+)
+ADMIN_USERNAMES = frozenset(user.username for user in USERS if user.role == ADMIN_ROLE)
+
+# Invoices with sequential ids, which is what makes them easy to enumerate. Odd ids belong to
+# alice, even ids to bob; the administrator owns none and may read all.
+FIRST_INVOICE_ID = 1001
+LAST_INVOICE_ID = 1060
+INVOICES: Mapping[int, Invoice] = MappingProxyType(
+    {
+        number: Invoice(number, "alice" if number % 2 else "bob", 1000 + 37 * (number % 100))
+        for number in range(FIRST_INVOICE_ID, LAST_INVOICE_ID + 1)
+    }
+)

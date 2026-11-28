@@ -101,3 +101,26 @@ Owner decision: ban `runpy` in the AST check. Done, with three negative fixtures
 test in `tests/test_cli.py` used `runpy`; its call moved to `scripts/entry_point.py` (one function,
 no module name argument), awaiting acceptance (PLAN.md changelog). Windows full gate after the
 change (not committed yet): all 11 steps passed, 1396 passed, 97.51%.
+
+Committed at the owner's request: `6fdd667` (through the gate, fast gate passed, 1386 passed and 10
+deselected, 97.33%). WSL full gate on `6fdd667` (2026-11-28): PASSED, all 11 steps. Linux, Python
+3.14.4; 1396 passed; coverage 97.51%; file-set check 110 walked, 110 listed, 0 differences.
+
+Owner decision after the commit: `scripts/entry_point.py` accepted (PLAN.md changelog). No P3
+decision is open; the CI result is still to be reported by the owner.
+
+## P4. Brute force and IDOR (2026-11-28)
+
+D8 check: no fallback. The pinned toolchain accepts both correlation rules (`sigma check`, 0
+issues), converts them to Splunk, and refuses them for Lucene as D8 expected (checked in memory by
+a scratch script; the committed conversion test is P5).
+
+Built: brute force (`POST /login`; fixed: PBKDF2, one generic answer, throttling 5 per 5 min per account and per IP on the injected clock; WEBLAB-AUTH-001; base plus `event_count` rule) and IDOR (`GET /api/invoices/<int:id>`; fixed: owner check, 404, `access.denied`; WEBLAB-IDOR-001 from the app log, -002 from the access log; base plus `value_count` rule), both with writeups and datasets (brute force 35 attack / 36 benign, IDOR 56 / 58, three campaigns each); cookie sessions, the shared sliding window, correlation checks in `repo_check`; all five classes quiet on each other's benign traffic.
+Tests added: 181 (1577 total, all in the full gate): brute force 62, IDOR 60, sliding window 11, correlation metadata checks 40, dataset minimums and cross-class quietness for the two classes 6, Sigma thresholds equal to the detectors' 2.
+Real coverage: 97.87% branch (Windows full gate, all 11 steps passed, 1577 passed).
+Known gaps: datasets were written alongside the detectors, so the rates (brute force 33/35, IDOR 53/56) show consistency, not real-world performance; "hard negatives" of these two classes count log lines of hard-negative stories (29 and 45), not stories; Sigma rules are validated, not measured, and Splunk's fixed time buckets can split a burst; the spray campaign is ATT&CK T1110.003 but the rule carries T1110.001 only, as the plan's table says; WEBLAB-IDOR-001 raises one alert per foreign read and `detect` text output lists every line number of a burst (both noisy); WSL full gate and CI have not run on P4.
+Deviations from PLAN.md: seven deviations and interpretations, listed in the PLAN.md changelog entry "2026-11-28, P4 deviations and interpretations" and awaiting acceptance: throttled logins answer 401; IDOR-002 grouping; the invoice list endpoint; `secrets` for cookie tokens and salts; the work factor and scenario fields; three new files and the user-name limit; the `repo_check` correlation rules.
+Graphify: used, `graphify update .` at the start; no query was needed because the plan sections and the file list named every file P4 touched
+
+Owner decision: all seven P4 deviations and interpretations accepted (PLAN.md changelog), and the
+commit approved.

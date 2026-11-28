@@ -1,0 +1,188 @@
+# Brute force (brute_force)
+
+Educational lab, never use against real systems. Every attack here targets only this repository's
+toy app, in-process; nothing listens on a port, the accounts are synthetic and their passwords are
+placeholders.
+
+## Overview and OWASP mapping
+
+`POST /login` checks a user name and a password. The vulnerable variant answers any number of
+guesses, compares plaintext passwords, and says "No such user." or "Wrong password.", which tells a
+guesser which names exist. The fixed variant stores salted PBKDF2 hashes, answers every failure
+with the same message, and throttles after five failures in five minutes, counted per account and
+per client address.
+
+| Field | Value |
+|---|---|
+| OWASP Top 10 2021 | [A07:2021 Identification and Authentication Failures](https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/) |
+| CWE | [CWE-307](https://cwe.mitre.org/data/definitions/307.html), improper restriction of excessive authentication attempts |
+| Rule | WEBLAB-AUTH-001, severity medium |
+| Endpoint | `POST /login` |
+
+The seed users and their placeholder passwords are defined once, in `src/webseclab/lab/seed.py`.
+They are not secrets.
+
+## Log samples
+
+Excerpts of the committed, generated logs in [logs/](logs/) (`webseclab gen-logs` drives the
+scenarios through the vulnerable app with an injected clock; nothing is hand-written). The attack
+log holds three campaigns from three addresses: guessing one account, spraying one password over
+twelve names, and trying ten default credentials.
+
+Attack, access log ([logs/attack.access.log](logs/attack.access.log)): the first guess, the guess
+that got in, and the first sprayed name.
+
+```
+203.0.113.50 - - [01/Nov/2026:12:30:00 +0000] "POST /login HTTP/1.1" 401 119 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.50 - - [01/Nov/2026:12:30:55 +0000] "POST /login HTTP/1.1" 200 114 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.51 - - [01/Nov/2026:12:41:00 +0000] "POST /login HTTP/1.1" 401 119 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+```
+
+Attack, app log ([logs/attack.app.jsonl](logs/attack.app.jsonl)): the access log has no user name,
+the app log does. Passwords are in neither.
+
+```
+{"ts":"2026-11-01T12:30:00Z","level":"WARNING","event":"auth.login_failed","request_id":"req-000001","client_ip":"203.0.113.50","method":"POST","target":"/login","status":401,"user":null,"session_id":null,"detail":{"username":"alice","reason":"bad_password"}}
+{"ts":"2026-11-01T12:30:55Z","level":"INFO","event":"auth.login_succeeded","request_id":"req-000012","client_ip":"203.0.113.50","method":"POST","target":"/login","status":200,"user":"alice","session_id":"sess-0001","detail":{"username":"alice"}}
+```
+
+Benign ([logs/benign.access.log](logs/benign.access.log)): the hard negatives are two typos then a
+success, nine failures in under a minute (one short of the threshold), two users behind one address,
+and a monitoring client that signs in twelve times in a row.
+
+```
+198.51.100.50 - - [01/Nov/2026:12:00:05 +0000] "POST /login HTTP/1.1" 401 119 "-" "Mozilla/5.0 (synthetic)" "-"
+198.51.100.50 - - [01/Nov/2026:12:00:15 +0000] "POST /login HTTP/1.1" 200 114 "-" "Mozilla/5.0 (synthetic)" "-"
+```
+
+## Detection
+
+Python detector: `src/webseclab/classes/brute_force/detector.py`. A failed login is a 401 answer to
+`POST /login` in the access log. Per client address, a window of 120 seconds slides over the
+failures; ten or more inside it flag every line in the window, and windows that share lines become
+one alert. Exactly 120 seconds apart still counts. The app log adds the attempted names: one name
+means one targeted account, many means a spray.
+
+Sigma rule: [sigma/weblab_auth_001.yml](sigma/weblab_auth_001.yml), two documents. A base rule
+(`cs-method: POST`, `cs-uri-stem: /login`, `sc-status: 401`) and a correlation rule
+(`type: event_count`, `group-by: c-ip`, `timespan: 2m`, `gte: 10`). It passes `sigma check` in the
+gate and converts to Splunk. The Lucene target has no correlation support and refuses it.
+
+Example alert ([alert.example.json](alert.example.json), the first alert on the attack log):
+
+```json
+{
+  "rule_id": "WEBLAB-AUTH-001",
+  "severity": "medium",
+  "timestamp": "2026-11-01T12:30:00+00:00",
+  "src_ip": "203.0.113.50",
+  "user": "alice",
+  "target": "/login",
+  "evidence": "11 failed logins over 50 s; user names: alice",
+  "message": "11 failed logins from 203.0.113.50 over 50 s"
+}
+```
+
+The attack log has 35 lines and 33 are flagged: the two guesses that got in are 200 answers, not
+failures. Look for them after the alert (see the checklist).
+
+Python detector vs Sigma rule: both count 401 answers to `POST /login` per address, threshold ten in
+two minutes. The Python window slides with the events; the Splunk conversion of the Sigma rule cuts
+time into fixed two-minute buckets, so it can miss a burst that a bucket boundary splits in two. The
+Python detector also decodes the path (`/%6cogin`) and names the attempted users from the app log;
+the Sigma rule sees only the access log.
+
+## Vulnerable and fixed code
+
+[fix.diff](fix.diff) is generated from `vulnerable.py` and `fixed.py` by `webseclab diff` and
+drift-checked. The core of it:
+
+```diff
+-        if username not in passwords:
+-            log_failure(state, username, "unknown_user")
+-            return refused("No such user.")
+-        if password != passwords[username]:
+-            log_failure(state, username, "bad_password")
+-            return refused("Wrong password.")
+-        return signed_in(state, username)
++        now = state.request.received
++        keys = (("account", username), ("ip", request.client_ip))
++        wait = retry_after(keys, now)
++        if wait is not None:
++            state.log.event(
++                Event.AUTH_THROTTLED, Level.WARNING, username=username, retry_after_s=wait
++            )
++            return refused(GENERIC_MESSAGE)
+```
+
+- Throttling is checked before the password, so a locked-out guesser learns nothing, not even that
+  a guess was right. Throttled attempts are not counted again, so the block ends on time.
+- A throttled attempt gets the same 401 and page as a wrong password. The server's own log still
+  says `auth.throttled` with `retry_after_s`, and access-log rules keep seeing every attempt.
+- Per account stops one account guessed from many addresses; per address stops one address trying
+  many accounts. Unknown names are counted like real ones.
+- Passwords are stored as salted PBKDF2-HMAC-SHA256 with 600,000 iterations and compared in
+  constant time. Tests and scripted scenarios pass a small work factor to `make_app`, as they pass a
+  clock. The toy derives the hashes from the seed on first use; a real user table stores only them.
+
+The session cookie is a random token (`HttpOnly; Secure; SameSite=Strict`) in both variants; the
+logs carry a separate label such as `sess-0001`.
+
+## Tests
+
+`tests/test_brute_force.py`, parametrized over both variants:
+
+- two campaigns end in the right password: it gets in on VULNERABLE and is refused on FIXED;
+- throttling is proven by moving an injected clock, never by waiting: five failures block the next
+  attempt, per account and per address, until the first failure is five minutes old, and throttled
+  attempts do not extend the block;
+- a throttled answer is byte-identical to a wrong password; only FIXED hides whether a name exists;
+- thirty-six benign requests work on both variants;
+- the detector flags every failed attempt on the logs of both variants and nothing in benign
+  traffic; nine failures are quiet and ten are not; 120 seconds counts and 121 does not;
+- no log line holds a password.
+
+`tests/test_window.py` covers the sliding window itself.
+
+## MITRE ATT&CK mapping
+
+| Technique | Why |
+|---|---|
+| [T1110.001](https://attack.mitre.org/techniques/T1110/001/) Brute Force: Password Guessing | repeated guesses against the login |
+
+Tactic: credential access. One campaign here sprays a password over many names, which ATT&CK lists
+separately as password spraying; the rule carries the guessing id only. The ids are re-checked by
+the owner against the current ATT&CK release in P6.
+
+## What it can't do
+
+Each of these is a way past the detector, written so that it can be scripted as a scenario.
+
+- Many addresses against one account: twenty addresses with nine guesses each is 180 guesses and no
+  alert, because the count is per address. (The fixed app's per-account throttle still limits it.)
+- Low and slow: one guess every 14 seconds or slower never puts ten inside any two minutes.
+- Bursts below the threshold: nine guesses, a pause of more than two minutes, nine more, for as long
+  as it takes.
+- A spray over many accounts from many addresses, one or two tries each, passes both this detector
+  and the throttle.
+- Credential stuffing with a password that is right the first time produces no failure at all.
+- A login that fails with a 200 and an error page, or another way to authenticate (an API token
+  endpoint, a password reset), is not counted: only 401 answers to `POST /login`.
+- Splunk conversion of the Sigma rule only: five failures just before a two-minute boundary and five
+  just after it fall into two buckets of five.
+- A success that follows a burst is not part of the alert.
+- False positives: many users behind one address mistyping at once, or a client that keeps retrying
+  a password that was changed.
+- The fixed variant has costs of its own: five wrong guesses lock the real owner out for five
+  minutes, the counters live in one process's memory, and there is no second factor.
+
+## SOC triage checklist
+
+1. Read `evidence`: one user name (that account is targeted) or many (spraying)?
+2. Search the access log for a 200 to `POST /login` from the same `src_ip` after the first failure.
+   If there is one, treat the account as compromised.
+3. In the app log, take that success's `user` and `session_id` and list everything the session did.
+4. Check whether the same names are being tried from other addresses at lower rates.
+5. Reset the affected passwords, end their sessions, and block or rate-limit the source.
+6. Confirm the login throttles per account and per address and answers failures identically; ask for
+   a second factor on accounts that matter.

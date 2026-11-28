@@ -6,6 +6,7 @@ import html
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from types import MappingProxyType
 from typing import Any
 from urllib.parse import parse_qs
@@ -42,6 +43,16 @@ class Request:
 
     def header(self, name: str) -> str | None:
         return self.headers.get(name.lower())
+
+    def cookie(self, name: str) -> str | None:
+        """The value of one cookie, or None (also when the Cookie header is unreadable)."""
+        jar: SimpleCookie = SimpleCookie()
+        try:
+            jar.load(self.header("cookie") or "")
+        except CookieError:
+            return None
+        morsel = jar.get(name)
+        return None if morsel is None else morsel.value
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, Any]) -> Request:

@@ -1,0 +1,55 @@
+title: Invoice requested at the toy app
+id: 5a0d7c93-1e28-4f6b-8c44-b7f2a9e15d08
+status: experimental
+description: >-
+  Base rule of WEBLAB-IDOR-002. One GET of a single invoice. It is ordinary traffic; this rule
+  exists for the correlation below and is not an alert on its own.
+references:
+  - https://attack.mitre.org/techniques/T1190/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem|startswith: /api/invoices/
+  condition: selection
+fields:
+  - c-ip
+  - cs-uri-stem
+  - sc-status
+level: informational
+---
+title: Invoice id enumeration from one address
+id: c47b0e86-92d5-4a1f-a3b9-0e6d8f215c7a
+status: experimental
+description: >-
+  WEBLAB-IDOR-002. Twenty or more different invoice paths requested by one client address within
+  five minutes, whatever the answers were. Written for the web-security-lab toy app.
+references:
+  - https://owasp.org/Top10/A01_2021-Broken_Access_Control/
+  - https://cwe.mitre.org/data/definitions/639.html
+  - https://attack.mitre.org/techniques/T1190/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.initial-access
+  - attack.t1190
+correlation:
+  type: value_count
+  rules:
+    - 5a0d7c93-1e28-4f6b-8c44-b7f2a9e15d08
+  group-by:
+    - c-ip
+  timespan: 5m
+  condition:
+    field: cs-uri-stem
+    gte: 20
+falsepositives:
+  - An administrator or an export job that reads many invoices
+  - Many users behind one address, each reading their own
+level: high

@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import ModuleType
 
-from webseclab.classes import ClassInfo, path_traversal, sqli, xss
+from webseclab.classes import ClassInfo, brute_force, idor, path_traversal, sqli, xss
+from webseclab.classes.brute_force import fixed as brute_fixed
+from webseclab.classes.brute_force import scenarios as brute_scenarios
+from webseclab.classes.brute_force import vulnerable as brute_vulnerable
+from webseclab.classes.idor import fixed as idor_fixed
+from webseclab.classes.idor import scenarios as idor_scenarios
+from webseclab.classes.idor import vulnerable as idor_vulnerable
 from webseclab.classes.path_traversal import fixed as path_fixed
 from webseclab.classes.path_traversal import scenarios as path_scenarios
 from webseclab.classes.path_traversal import vulnerable as path_vulnerable
@@ -57,6 +63,24 @@ CLASSES: tuple[ClassEntry, ...] = (
         xss_scenarios.ATTACK_START,
         xss_scenarios.BENIGN,
         xss_scenarios.BENIGN_START,
+    ),
+    ClassEntry(
+        brute_force.INFO,
+        brute_vulnerable,
+        brute_fixed,
+        brute_scenarios.ATTACKS,
+        brute_scenarios.ATTACK_START,
+        brute_scenarios.BENIGN,
+        brute_scenarios.BENIGN_START,
+    ),
+    ClassEntry(
+        idor.INFO,
+        idor_vulnerable,
+        idor_fixed,
+        idor_scenarios.ATTACKS,
+        idor_scenarios.ATTACK_START,
+        idor_scenarios.BENIGN,
+        idor_scenarios.BENIGN_START,
     ),
     ClassEntry(
         path_traversal.INFO,

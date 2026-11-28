@@ -1102,3 +1102,37 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
   Consequence (awaiting acceptance): the P1 entry-point test used `runpy`, so the call moved to
   `scripts/entry_point.py` (exempt, like the D33 pattern), whose one function takes no module name
   and can only run `webseclab`.
+- 2026-11-28, owner decision: the `scripts/entry_point.py` consequence of the `runpy` ban is
+  ACCEPTED. No P3 decision is open.
+- 2026-11-28, owner decision, planned for P5 and not built yet: each class gets an evasion set
+  generated from its "What it can't do" cases (`labs/<class>/logs/evasion.*`), and the metrics
+  table gets a column "Known-evasion samples flagged / known-evasion samples". The detectors are
+  expected to miss most of these samples; tests pin the misses.
+- 2026-11-28, P4, D8 check: no fallback. sigma-cli 3.1.0 and pySigma 1.5.1 accept the
+  `event_count` and `value_count` correlation rules (`sigma check` with `sigma-validation.yml`: 0
+  issues), the Splunk backend converts them (fixed `bin _time` buckets), and the Lucene backend
+  refuses them ("Backend does not support correlation rules").
+- 2026-11-28, P4 deviations and interpretations (awaiting acceptance):
+  1. A throttled login answers 401 with the same page as a wrong password (the plan names no
+     status; 429 would be the usual one). So the D8 base rule and the detector, which count 401,
+     still see every attempt against the fixed app. No `Retry-After` header; `retry_after_s` is in
+     the app log only.
+  2. WEBLAB-IDOR-002 reads the requests from the access log and groups them by the session of the
+     paired app-log line; without the app log, and for anonymous requests, by client address. This
+     is how section 2.5 ("per session") and the P4 instruction ("from the access log") are read
+     together.
+  3. A list endpoint `GET /api/invoices?page=N` (own invoices only, same in both variants), for the
+     pagination hard negative of section 5.
+  4. Session cookie tokens and password salts come from `secrets`. D18 says there is no randomness:
+     neither value reaches a log, a response body or an assertion, so generated files stay
+     deterministic. The logs carry the sequential `sess-0001` label.
+  5. `make_app` gets `password_iterations` (default 600,000, PBKDF2-HMAC-SHA256); scripted
+     scenarios pass 1,000. `Scenario` gets `session` (cookie jar) and `wait` (seconds), and
+     `SteppingClock` gets `advance`.
+  6. Not in section 2.1: `lab/sessions.py`, `detect/window.py`, `tests/test_window.py`. A user name
+     over 64 characters is a 400 `input.rejected`.
+  7. `repo_check` accepts only `event_count` and `value_count` correlations; a rule file may hold
+     several documents; each aggregation detector lists both its correlation and its base rule id,
+     so both are held to the detector's ATT&CK tags.
+- 2026-11-28, owner decision on the seven P4 deviations and interpretations: all seven (1 to 7 of
+  the "P4 deviations and interpretations" entry) are ACCEPTED. No P4 decision is open.

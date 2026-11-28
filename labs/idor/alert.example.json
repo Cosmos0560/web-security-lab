@@ -1,0 +1,23 @@
+{
+  "rule_id": "WEBLAB-IDOR-001",
+  "rule_name": "Invoice served to a user who does not own it",
+  "class_id": "idor",
+  "severity": "high",
+  "timestamp": "2026-11-01T13:30:05+00:00",
+  "src_ip": "203.0.113.60",
+  "user": "bob",
+  "session_id": "sess-0001",
+  "method": "GET",
+  "target": "/api/invoices/1001",
+  "user_agent": "Mozilla/5.0 (synthetic; attacker)",
+  "http_status": 200,
+  "source_file": "labs/idor/logs/attack.access.log",
+  "access_lines": [
+    2
+  ],
+  "app_lines": [
+    2
+  ],
+  "evidence": "invoice 1001 belongs to alice",
+  "message": "User bob was served invoice 1001 of alice"
+}
