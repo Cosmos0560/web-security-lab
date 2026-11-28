@@ -192,3 +192,11 @@ Compromise; T1059.007 Command and Scripting Interpreter: JavaScript; T1110.001 B
 Password Guessing; T1110.003 Brute Force: Password Spraying; T1083 File and Directory Discovery;
 T1059.004 Command and Scripting Interpreter: Unix Shell. Sigma tactic tags: initial-access,
 execution, credential-access, discovery.
+
+Committed at the owner's request: `e63e579` (through the gate, fast gate passed, 1932 passed and 55
+deselected, 97.62%; 34.2 s). WSL full gate on `e63e579` (2026-11-28): PASSED, all 11 steps. Linux,
+Python 3.14.4; 1987 passed; coverage 98.10%; file-set check 184 walked, 184 listed, 0 differences.
+The CI result is still to be reported by the owner.
+
+Owner decision after the commit: both later P6 deviations accepted (CR removed in the release check
+comparison; the fixed-app marker judged on the requests a sample is about). No P6 decision is open.

@@ -1327,3 +1327,5 @@ Total: about 25-31 hours of sessions, 7-8 working days including the owner's rev
      carry the marker: spray from many addresses, right password first time, late sign-in, untried
      account (brute force) and administrator account (IDOR). For late sign-in and untried account
      only the sign-in gets through; the fixed app throttles the burst before it.
+- 2026-11-28, owner decision: both later P6 deviations (1 and 2 of the "after that decision" entry)
+  are ACCEPTED. No P6 decision is open.
