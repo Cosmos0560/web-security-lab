@@ -147,6 +147,13 @@ release in P6.
 - An application that passes relative `../` links as parameters on purpose is a false positive.
 - An alert means an attempt: the 200 or 404 and the app log's `resolved` say whether it worked.
 
+Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
+[logs/evasion.app.jsonl](logs/evasion.app.jsonl)), three samples: three rounds of percent-encoding,
+`....//` and an absolute Windows path. None is flagged. None gets anywhere on this toy app either
+(it decodes twice and its virtual filesystem is POSIX), so they are only attempts the detector does
+not see. No sample: a symlink (the virtual filesystem has none), a body, header or cookie the app
+does not read, overlong UTF-8, look-alike dots and other encodings.
+
 ## SOC triage checklist
 
 1. Read the decoded `evidence` and the raw `target`: which file was wanted, and how was it encoded?

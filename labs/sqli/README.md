@@ -155,6 +155,13 @@ Tactic: initial access. The ids are re-checked by the owner against the current 
   indicator at all.
 - A search term that genuinely contains `union select` or `' or x=y` is a false positive.
 
+Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
+[logs/evasion.app.jsonl](logs/evasion.app.jsonl)), four samples: the lone quote, an SQL comment used
+as whitespace, a numeric-context tautology and three rounds of percent-encoding. None is flagged.
+The first two work against the vulnerable search; the last two get nowhere on this toy app and are
+only attempts the detector does not see. No sample: a body, header or cookie (the search reads
+none), string concatenation, function-based and blind evasion, and other encodings.
+
 ## SOC triage checklist
 
 1. Read the decoded `evidence` and the full `target`: which indicator, which parameter?

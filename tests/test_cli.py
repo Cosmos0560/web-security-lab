@@ -17,7 +17,7 @@ from webseclab import artifacts
 from webseclab.artifacts import Kind
 from webseclab.classes.catalog import entry
 from webseclab.cli import main
-from webseclab.metrics.tables import BEGIN, END
+from webseclab.metrics.tables import BEGIN, END, OWASP_BEGIN, OWASP_END
 
 
 def test_version_prints_dunder_version() -> None:
@@ -136,15 +136,16 @@ def test_detect_input_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str])
 
 
 def seed_root(root: Path) -> None:
-    (root / "README.md").write_text(f"# x\n{BEGIN}\n{END}\n", encoding="utf-8", newline="\n")
+    text = f"# x\n{BEGIN}\n{END}\n{OWASP_BEGIN}\n{OWASP_END}\n"
+    (root / "README.md").write_text(text, encoding="utf-8", newline="\n")
 
 
 @pytest.mark.parametrize(
     ("command", "files"),
     [
-        pytest.param(["gen-logs"], 30, marks=pytest.mark.slow),
+        pytest.param(["gen-logs"], 42, marks=pytest.mark.slow),
         (["diff"], 6),
-        (["eval", "--write-readme"], 1),
+        (["eval", "--write-readme"], 2),
     ],
 )
 def test_generators_write_then_check_clean(tmp_path: Path, command: list[str], files: int) -> None:
@@ -178,12 +179,12 @@ def test_eval_prints_the_table() -> None:
     code, text = run_cli(["eval"])
     assert code == 0
     assert text.splitlines()[2:] == [
-        "| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 |",
-        "| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 |",
-        "| brute_force | 46 | 46 | 100.0% | 42 | 0 | 0.0% | 0 / 35 |",
-        "| idor | 56 | 53 | 94.6% | 58 | 0 | 0.0% | 0 / 45 |",
-        "| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 |",
-        "| cmdi | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 21 |",
+        "| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 | 0 / 4 |",
+        "| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 | 0 / 3 |",
+        "| brute_force | 111 | 111 | 100.0% | 42 | 0 | 0.0% | 0 / 35 | 0 / 7 |",
+        "| idor | 56 | 53 | 94.6% | 58 | 0 | 0.0% | 0 / 45 | 2 / 3 |",
+        "| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 | 0 / 3 |",
+        "| cmdi | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 21 | 0 / 5 |",
     ]
 
 

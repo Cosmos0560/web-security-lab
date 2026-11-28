@@ -34,7 +34,7 @@ from webseclab.classes.idor.detector import SIGMA_RULE_ID as IDOR_RULE_ID
 from webseclab.classes.path_traversal.detector import SIGMA_RULE_ID as PATH_RULE_ID
 from webseclab.classes.sqli.detector import SIGMA_RULE_ID
 from webseclab.classes.xss.detector import SIGMA_RULE_ID as XSS_RULE_ID
-from webseclab.metrics.tables import BEGIN, END
+from webseclab.metrics.tables import BEGIN, END, OWASP_BEGIN, OWASP_END
 
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATE = REPO / "docs" / "class-readme-template.md"
@@ -348,7 +348,16 @@ def test_clean_class_folder(tmp_path: Path) -> None:
     write(tmp_path / "pyproject.toml", '[project]\nname = "x"\ndependencies = []\n')
     make_class(tmp_path)
     code, text = run_main(tmp_path)
-    assert (code, text.splitlines()[-1]) == (0, "repo_check: 10 files, 0 findings")
+    assert (code, text.splitlines()[-1]) == (0, "repo_check: 12 files, 0 findings")
+
+
+@pytest.mark.parametrize("name", ["logs/evasion.access.log", "logs/evasion.app.jsonl"])
+def test_a_class_without_its_evasion_set_is_refused(tmp_path: Path, name: str) -> None:
+    make_class(tmp_path)
+    (tmp_path / "labs/demo" / name).unlink()
+    code, text = run_main(tmp_path)
+    assert code == 1
+    assert f"labs/demo:0: class-structure: missing `{name}`" in text
 
 
 def test_missing_class_files_and_duplicate_rule_ids(tmp_path: Path) -> None:
@@ -415,10 +424,18 @@ def test_every_catalog_class_needs_a_folder() -> None:
 
 @pytest.mark.slow  # regenerates every dataset several times
 def test_drift_findings_name_the_command(tmp_path: Path) -> None:
-    write(tmp_path / "README.md", f"# x\n{BEGIN}\n{END}\n")
+    write(tmp_path / "README.md", f"# x\n{BEGIN}\n{END}\n{OWASP_BEGIN}\n{OWASP_END}\n")
     for relative, text in artifacts.generated_files(tmp_path).items():
         write(tmp_path / relative, text)
     assert check_drift(tmp_path) == []
+    document = tmp_path / "docs/owasp-mapping.md"
+    generated = document.read_text(encoding="utf-8")
+    write(document, generated.replace("CWE-89", "CWE-79"))
+    assert messages(check_drift(tmp_path)) == (
+        "docs/owasp-mapping.md:0: drift: differs from a fresh regeneration; run "
+        "`webseclab eval --write-readme`"
+    )
+    write(document, generated)
     write(tmp_path / "labs/sqli/fix.diff", "edited\n")
     assert messages(check_drift(tmp_path)) == (
         "labs/sqli/fix.diff:0: drift: differs from a fresh regeneration; run `webseclab diff`"

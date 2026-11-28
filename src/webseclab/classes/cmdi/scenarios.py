@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.wsgi.testclient import TestResponse
 
 BENIGN_START = datetime(2026, 11, 1, 14, 0, 0, tzinfo=UTC)
@@ -146,4 +146,45 @@ BENIGN: tuple[Scenario, ...] = (
     _page("empty host", "/ping?host=", 0, 400),
     _page("missing page", "/favicon.ico", 1, 404),
     _page("ping again", "/ping?host=webseclab.test", 2, 200),
+)
+
+
+# -- known evasions (README, "What it can't do") ------------------------------------------------
+
+
+def _reached(argument: str) -> Check:
+    """One command, and the shell line reached it with `argument` as its last word."""
+    return lambda response: _pinged(response) and f"reply from {argument} (" in response.text
+
+
+def _evasion(name: str, value: str, vulnerable_check: Check, note: str) -> Evasion:
+    request = Scenario(
+        name=name,
+        target=f"/ping?host={value}",
+        client_ip=ATTACKER_IP,
+        user_agent=ATTACKER_AGENT,
+        vulnerable_check=vulnerable_check,
+        fixed_check=_stopped,
+        note=note,
+    )
+    return Evasion(name, (request,))
+
+
+EVASION_START = datetime(2026, 11, 1, 21, 0, 0, tzinfo=UTC)
+EVASIONS: tuple[Evasion, ...] = (
+    _evasion("unlisted-command", f"{TARGET_HOST};date", _injected, "a command not in the list"),
+    _evasion("disguised-name", f"{TARGET_HOST};w''hoami", _injected, "empty quotes in a name"),
+    _evasion(
+        "triple-encoded",
+        f"{TARGET_HOST}%25253Bid",
+        _pinged,
+        "three rounds of percent-encoding; the toy app decodes once, so it gets nowhere",
+    ),
+    _evasion("argument-injection", "-h", _reached("-h"), "an option, no shell syntax"),
+    _evasion(
+        "redirection",
+        f"{TARGET_HOST}%3Eout.txt",
+        _reached("out.txt"),
+        "writes a file and names no command",
+    ),
 )

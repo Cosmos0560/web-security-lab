@@ -79,20 +79,22 @@ def test_a_campaign_succeeds_only_on_vulnerable(variant: Variant, campaign: brut
     assert got_in == ([campaign.requests[-1].name] if expected else [])
 
 
-def test_there_are_four_distinct_campaigns() -> None:
+def test_there_are_five_distinct_campaigns() -> None:
     assert [c.name for c in brute.CAMPAIGNS] == [
         "single-account guessing",
         "password spraying from one address",
         "default credentials",
         "sign-in from a second address",
+        "long campaign with a late success",
     ]
-    single, spray, defaults, handover = brute.CAMPAIGNS
-    assert len({s.client_ip for s in brute.ATTACKS}) == 5
+    single, spray, defaults, handover, long = brute.CAMPAIGNS
+    assert len({s.client_ip for s in brute.ATTACKS}) == 6
     assert len(defaults.requests) == THRESHOLD
     assert len(single.requests) > THRESHOLD
     assert len(spray.requests) > THRESHOLD
     assert handover.requests[-1].client_ip != handover.requests[0].client_ip
-    assert [c.ends_in_success for c in brute.CAMPAIGNS] == [True, True, False, True]
+    assert len(long.requests) == brute.LONG_GUESSES + 1
+    assert [c.ends_in_success for c in brute.CAMPAIGNS] == [True, True, False, True, True]
 
 
 @pytest.mark.parametrize("variant", list(Variant))
@@ -443,8 +445,10 @@ def test_without_the_app_log_there_are_no_user_names() -> None:
 
 def test_alert_names_one_targeted_account_but_not_a_sprayed_list() -> None:
     _, sink = run(brute.ATTACKS, Variant.VULNERABLE, start=brute.ATTACK_START)
-    single, spray, defaults, handover = detect(sink).alerts
-    assert (single.user, spray.user, defaults.user, handover.user) == ("alice", None, None, "bob")
+    single, spray, defaults, handover, long = detect(sink).alerts
+    users = (single.user, spray.user, defaults.user, handover.user, long.user)
+    assert users == ("alice", None, None, "bob", "alice")
+    assert long.evidence == "64 failed logins over 756 s; user names: alice"
     assert spray.evidence.startswith("12 failed logins over 55 s; user names: alice, bob, admin")
     assert single.message == "11 failed logins from 203.0.113.50 over 50 s"
     assert (single.rule_id, single.severity) == ("WEBLAB-AUTH-001", Severity.MEDIUM)
@@ -526,7 +530,8 @@ def test_a_success_from_the_bursting_address_is_flagged() -> None:
     assert (alert.user, alert.session_id, alert.src_ip) == ("bob", "sess-0001", GUESSER)
     assert alert.timestamp == START + timedelta(seconds=30)
     assert alert.evidence == (
-        f"login of bob succeeded 21 s after 10 failed logins from {GUESSER}; matched by address"
+        f"login of bob succeeded 21 s after the last of 10 failed logins from {GUESSER}; "
+        "matched by address"
     )
     assert alert.message == (
         f"Successful login from {GUESSER} after a brute-force burst from {GUESSER}"
@@ -550,26 +555,90 @@ def test_a_success_below_the_threshold_is_not_flagged(failures: int) -> None:
     assert after_burst(30, failures=failures) == []
 
 
-def test_the_success_window_is_ten_minutes_from_the_crossing() -> None:
+def test_the_success_window_is_ten_minutes_from_the_last_failure() -> None:
     assert timedelta(minutes=10) == SUCCESS_WINDOW
-    assert len(after_burst(CROSSED)) == 1  # the same second as the tenth failure
+    # Ten failures at seconds 0..9: the threshold and the last failure are the same second.
+    assert len(after_burst(CROSSED)) == 1
     assert len(after_burst(CROSSED + SUCCESS_SECONDS)) == 1
     assert after_burst(CROSSED + SUCCESS_SECONDS + 1) == []
     assert after_burst(CROSSED - 1) == []  # before the threshold was reached
+    # Fifteen failures: the window starts at the fifteenth, not at the tenth.
+    assert len(after_burst(14 + SUCCESS_SECONDS, failures=15)) == 1
+    assert after_burst(14 + SUCCESS_SECONDS + 1, failures=15) == []
 
 
-def test_the_window_counts_from_the_crossing_not_from_the_last_failure() -> None:
-    # A documented miss: guessing goes on past the crossing, and the way in comes eleven minutes
-    # after it, though only seconds after the last failure.
-    pairs = [attempt(n + 1, 12 * n, Event.AUTH_LOGIN_FAILED) for n in range(64)]
-    crossed = 12 * CROSSED
-    late = crossed + SUCCESS_SECONDS + 60
-    assert late - 12 * 63 < 60
-    pairs.append(attempt(65, late, Event.AUTH_LOGIN_SUCCEEDED))
-    access = [one for one, _ in pairs]
-    app = [two for _, two in pairs]
-    assert len(BruteForceDetector().detect(access, app, source_file="x")) == 1
-    assert LoginAfterBurstDetector().detect(access, app, source_file="x") == []
+def failures_then_success(seconds: Sequence[int], success: int) -> list[Alert]:
+    """Failed logins for alice at the given seconds, then her successful one."""
+    pairs = [attempt(n + 1, second, Event.AUTH_LOGIN_FAILED) for n, second in enumerate(seconds)]
+    pairs.append(attempt(len(seconds) + 1, success, Event.AUTH_LOGIN_SUCCEEDED))
+    return LoginAfterBurstDetector().detect(
+        [one for one, _ in pairs], [two for _, two in pairs], source_file="x"
+    )
+
+
+def test_a_long_campaign_that_gets_in_late_is_flagged() -> None:
+    steady = [12 * n for n in range(64)]
+    late = 12 * CROSSED + SUCCESS_SECONDS + 60
+    assert late - steady[-1] < 60
+    (alert,) = failures_then_success(steady, late)
+    assert alert.evidence == (
+        f"login of alice succeeded {late - steady[-1]} s after the last of 64 failed logins "
+        f"from {GUESSER}; matched by address and account"
+    )
+
+
+# Ten quick failures, then one every `SPAN`: far below the threshold, but never a longer pause.
+SPAN_SECONDS = int(SPAN.total_seconds())
+SLOWED = [*range(THRESHOLD), *(CROSSED + SPAN_SECONDS * n for n in range(1, 9))]
+
+
+def test_a_burst_stays_active_while_failures_keep_arriving_within_the_window() -> None:
+    last = SLOWED[-1]
+    assert last > CROSSED + SUCCESS_SECONDS
+    assert len(failures_then_success(SLOWED, last + SUCCESS_SECONDS)) == 1
+    assert failures_then_success(SLOWED, last + SUCCESS_SECONDS + 1) == []
+    # AUTH-001 itself is unchanged: its alert holds only the lines of the full window.
+    (burst,) = on_records([failed_login(second) for second in SLOWED])
+    assert burst.access_lines == tuple(range(1, THRESHOLD + 1))
+
+
+def test_a_pause_longer_than_the_window_ends_the_burst() -> None:
+    after_pause = CROSSED + SPAN_SECONDS + 1
+    seconds = [*range(THRESHOLD), after_pause]
+    # The window still counts from the tenth failure: the one after the pause does not move it.
+    assert failures_then_success(seconds, CROSSED + SUCCESS_SECONDS + 1) == []
+    assert len(failures_then_success(seconds, CROSSED + SUCCESS_SECONDS)) == 1
+
+
+def test_slow_failures_alone_never_start_a_burst() -> None:
+    seconds = [100 * n for n in range(30)]
+    assert failures_then_success(seconds, seconds[-1] + 1) == []
+
+
+def test_a_failure_after_the_success_does_not_move_the_window() -> None:
+    pairs = [attempt(n + 1, n, Event.AUTH_LOGIN_FAILED) for n in range(THRESHOLD)]
+    success = CROSSED + SUCCESS_SECONDS + 1
+    pairs.append(attempt(11, success, Event.AUTH_LOGIN_SUCCEEDED))
+    pairs.append(attempt(12, success + 1, Event.AUTH_LOGIN_FAILED))
+    alerts = LoginAfterBurstDetector().detect(
+        [one for one, _ in pairs], [two for _, two in pairs], source_file="x"
+    )
+    assert alerts == []
+
+
+def test_the_long_scenario_gets_in_late_and_is_flagged() -> None:
+    _, sink = run(brute.ATTACKS, Variant.VULNERABLE, start=brute.ATTACK_START)
+    names = [s.name for s in brute.ATTACKS]
+    tenth = sink.access[names.index("long-10")].timestamp
+    last = sink.access[names.index(f"long-{brute.LONG_GUESSES}")].timestamp
+    success = sink.access[names.index("long-found")].timestamp
+    # Beyond ten minutes from the crossing, which is where the rule used to count from.
+    assert success - tenth > SUCCESS_WINDOW
+    assert success - last < SPAN
+    result = run_detectors(
+        [LoginAfterBurstDetector()], sink.access_text(), sink.app_text(), source_file="x"
+    )
+    assert names.index("long-found") + 1 in [a.access_lines[0] for a in result.alerts]
 
 
 def test_throttled_attempts_count_toward_the_burst() -> None:
@@ -615,11 +684,12 @@ def test_every_successful_campaign_is_flagged_on_its_last_request() -> None:
         [LoginAfterBurstDetector()], sink.access_text(), sink.app_text(), source_file="x"
     )
     names = [brute.ATTACKS[a.access_lines[0] - 1].name for a in result.alerts]
-    assert names == ["guess-found", "spray-found", "handover-found"]
+    assert names == ["guess-found", "spray-found", "handover-found", "long-found"]
     assert [a.evidence.split("; matched by ")[1] for a in result.alerts] == [
         "address and account",
         "address and account",
         "account",
+        "address and account",
     ]
 
 

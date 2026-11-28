@@ -7,9 +7,9 @@ from __future__ import annotations
 import html
 from collections.abc import Callable
 from datetime import UTC, datetime
-from urllib.parse import quote_plus, urlencode
+from urllib.parse import quote, quote_plus, urlencode
 
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.wsgi.testclient import TestResponse
 
 BENIGN_START = datetime(2026, 11, 1, 10, 0, 0, tzinfo=UTC)
@@ -201,4 +201,41 @@ BENIGN: tuple[Scenario, ...] = (
     ),
     _page("greet without a name", "/greet", 2),
     _page("missing page", "/favicon.ico", 0, status=404),
+)
+
+
+# -- known evasions (README, "What it can't do") ------------------------------------------------
+
+# Ordinary text longer than the 200 characters of a comment that the app log keeps.
+_FILLER = "Lovely lamp. " * 16
+_LATE_PAYLOAD = _FILLER + "<script>alert(1)</script>"
+_UNLISTED_HANDLER = "<b onmouseleave=alert(1)>menu</b>"
+# `<script>alert(1)</script>` encoded twice here, and a third time on the request line.
+_TWICE_ENCODED = quote(quote("<script>alert(1)</script>", safe=""), safe="")
+
+EVASION_START = datetime(2026, 11, 1, 17, 0, 0, tzinfo=UTC)
+EVASIONS: tuple[Evasion, ...] = (
+    Evasion(
+        "late-in-a-comment",
+        (stored("late-in-a-comment", _LATE_PAYLOAD, "the payload starts after 200 characters"),),
+    ),
+    Evasion(
+        "unlisted-handler",
+        (reflected("unlisted-handler", _UNLISTED_HANDLER, "a handler the detector does not list"),),
+    ),
+    Evasion(
+        "triple-encoded",
+        (
+            Scenario(
+                name="triple-encoded",
+                target=greet_target(_TWICE_ENCODED),
+                client_ip=ATTACKER_IP,
+                user_agent=ATTACKER_AGENT,
+                # The toy app decodes once, so the page shows the still-encoded text as text.
+                vulnerable_check=_shows(200, _TWICE_ENCODED),
+                fixed_check=_shows(200, _TWICE_ENCODED),
+                note="three rounds of percent-encoding",
+            ),
+        ),
+    ),
 )

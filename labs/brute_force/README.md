@@ -26,8 +26,10 @@ They are not secrets.
 
 Excerpts of the committed, generated logs in [logs/](logs/) (`webseclab gen-logs` drives the
 scenarios through the vulnerable app with an injected clock; nothing is hand-written). The attack
-log holds four campaigns: guessing one account, spraying one password over twelve names, trying ten
-default credentials, and guessing from one address with the sign-in coming from another.
+log holds five campaigns: guessing one account, spraying one password over twelve names, trying ten
+default credentials, guessing from one address with the sign-in coming from another, and a long
+campaign of 64 guesses, one every twelve seconds, that gets in eleven minutes after it crossed the
+threshold.
 
 Attack, access log ([logs/attack.access.log](logs/attack.access.log)): the first guess, the guess
 that got in, and the first sprayed name.
@@ -66,10 +68,13 @@ the window, and windows that share lines become one alert. Exactly 120 seconds a
 The app log adds the attempted names: one name means one targeted account, many means a spray.
 
 WEBLAB-AUTH-002, severity high: a successful login (app log `auth.login_succeeded`) within ten
-minutes after the tenth failure of an AUTH-001 burst, when it comes from the burst's address or is
-for an account the burst had tried by then. One alert per successful login; its `evidence` says how
-long after the crossing it was, where the burst came from and which of the two matched. It needs the
-app log.
+minutes after the last failure of a burst, when it comes from the burst's address or is for an
+account the burst had tried by then. A burst starts when AUTH-001's threshold is crossed and stays
+active while each next failure from that address arrives within 120 seconds of the one before, even
+if the pace has dropped below the threshold; a longer pause ends it. So a long campaign that gets in
+late is still tied to its burst. One alert per successful login; its `evidence` says how long after
+the last failure it was, how many failures there had been, where they came from and which of the two
+matched. It needs the app log.
 
 Sigma rule (WEBLAB-AUTH-001): [sigma/weblab_auth_001.yml](sigma/weblab_auth_001.yml), two documents. A base rule
 (`cs-method: POST`, `cs-uri-stem: /login`, `sc-status: 401`) and a correlation rule
@@ -91,12 +96,14 @@ Example alert ([alert.example.json](alert.example.json), the first alert on the 
 }
 ```
 
-The attack log has 46 lines and all are flagged: 43 failures by WEBLAB-AUTH-001 and the three
-logins that got in by WEBLAB-AUTH-002. The last of the three comes from an address that did no
-guessing, so only the account ties it to the burst:
+The attack log has 111 lines and all are flagged: 107 failures by WEBLAB-AUTH-001 and the four
+logins that got in by WEBLAB-AUTH-002. The third of the four comes from an address that did no
+guessing, so only the account ties it to the burst. The fourth ends the long campaign, eleven
+minutes after the tenth failure and seconds after the last:
 
 ```
-WEBLAB-AUTH-002 ... line 46: ... evidence "login of bob succeeded 125 s after 10 failed logins from 203.0.113.53; matched by account"
+WEBLAB-AUTH-002 ... line 46: ... evidence "login of bob succeeded 125 s after the last of 10 failed logins from 203.0.113.53; matched by account"
+WEBLAB-AUTH-002 ... line 111: ... evidence "login of alice succeeded 12 s after the last of 64 failed logins from 203.0.113.55; matched by address and account"
 ```
 
 Python detector vs Sigma rule: for WEBLAB-AUTH-001 both count 401 answers to `POST /login` per
@@ -149,7 +156,7 @@ logs carry a separate label such as `sess-0001`.
 
 `tests/test_brute_force.py`, parametrized over both variants:
 
-- three campaigns end in the right password: it gets in on VULNERABLE and is refused on FIXED;
+- four campaigns end in the right password: it gets in on VULNERABLE and is refused on FIXED;
 - throttling is proven by moving an injected clock, never by waiting: five failures block the next
   attempt, per account and per address, until the first failure is five minutes old, and throttled
   attempts do not extend the block;
@@ -157,12 +164,14 @@ logs carry a separate label such as `sess-0001`.
 - forty-two benign requests work on both variants;
 - WEBLAB-AUTH-001 flags the failed attempts of every burst on the logs of both variants and nothing
   in benign traffic; nine failures are quiet and ten are not; 120 seconds counts and 121 does not;
-- WEBLAB-AUTH-002 flags each of the three logins that got in, by address, by account or both;
-  nine failures before a success are quiet; ten minutes after the crossing counts and one second
-  more does not;
+- WEBLAB-AUTH-002 flags each of the four logins that got in, by address, by account or both;
+  nine failures before a success are quiet; ten minutes after the last failure counts and one
+  second more does not; the long campaign is flagged; slow failures keep a burst active and a pause
+  over 120 seconds ends it;
 - no log line holds a password.
 
-`tests/test_window.py` covers the sliding window itself.
+`tests/test_window.py` covers the sliding window itself, and `tests/test_evasion.py` the evasion
+samples.
 
 ## MITRE ATT&CK mapping
 
@@ -191,17 +200,26 @@ Each of these is a way past the detector, written so that it can be scripted as 
   endpoint, a password reset), is not counted: only 401 answers to `POST /login`.
 - Splunk conversion of the Sigma rule only: five failures just before a two-minute boundary and five
   just after it fall into two buckets of five.
-- WEBLAB-AUTH-002 counts its ten minutes from the moment the threshold was crossed: a campaign that
-  keeps guessing and gets in eleven minutes after that is missed, however recent the last failure.
-- A guesser who waits more than ten minutes before signing in is missed too, and so is anyone whose
-  guessing never crossed the AUTH-001 threshold.
+- A guesser who waits more than ten minutes after the last failure of a burst before signing in is
+  missed by WEBLAB-AUTH-002, and so is anyone whose guessing never crossed the AUTH-001 threshold.
+- A pause of more than two minutes ends a burst: guessing that resumes slowly after it does not move
+  the ten minutes on.
 - A sign-in from another address with an account the burst never tried is not connected to it.
 - False positives: many users behind one address mistyping at once, or a client that keeps retrying
   a password that was changed. For AUTH-002, the real owner of a targeted account who signs in
   within ten minutes of a spray raises a high alert, and so does a neighbour behind the same address
-  as a burst.
+  as a burst; while a burst stays active, however slowly, so does every success that matches it.
 - The fixed variant has costs of its own: five wrong guesses lock the real owner out for five
   minutes, the counters live in one process's memory, and there is no second factor.
+
+Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
+[logs/evasion.app.jsonl](logs/evasion.app.jsonl)), seven samples: many addresses (three here, nine
+guesses each), low and slow, bursts below the threshold, a spray from many addresses, a password
+right the first time, a sign-in eleven minutes after a burst, and a sign-in with an account the
+burst never tried. None is flagged. In the last two the burst itself raises WEBLAB-AUTH-001; the
+sample is about the sign-in. No sample: a login that fails with a 200 or another way to
+authenticate (the toy app has neither), and the Splunk bucket boundary (the Sigma rule is not
+measured).
 
 ## SOC triage checklist
 

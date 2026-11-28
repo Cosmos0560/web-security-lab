@@ -100,9 +100,16 @@ drift-checked. The core of it:
   code this is a process call with an argument list and the shell turned off.
 - **Validation** is the second layer. A host name is labels of letters, digits and inner hyphens, so
   it cannot start with `-` and be read as an option (argument injection needs no shell).
-- An address is checked with `ipaddress`, after refusing `%`: `ipaddress` accepts any text as an
-  IPv6 zone id, shell characters included.
+- An address is checked with `ipaddress`, after refusing `%` (see the finding below).
 - Escaping the value for the shell is the weaker choice: one missed context and it is back.
+
+**Notable finding: a validator that accepts a shell payload.** "Parse it as an IP address" looks
+like a strict check, and it is not. An IPv6 address may carry a zone id after `%`, and Python's
+`ipaddress.ip_address` takes almost any text there: `2001:db8::1%;id` parses as a valid address. An
+app that validates this way and then builds a shell line is still injectable through `;id`. The fixed
+variant refuses `%` before calling `ipaddress`, and does not use a shell in any case, so neither
+layer is the only one. `tests/test_cmdi.py` pins both halves: the library accepts the value and the
+fixed app refuses it.
 
 ## Tests
 
@@ -148,6 +155,13 @@ Each of these is a way past the detector, written so that it can be scripted as 
   `dog | cat videos`. Critical severity makes these expensive.
 - The fixed variant limits what is accepted, not which host may be pinged: it still pings any
   address a visitor names, and it refuses names with underscores or non-ASCII letters.
+
+Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
+[logs/evasion.app.jsonl](logs/evasion.app.jsonl)), five samples: a command outside the list, a
+disguised name, three layers of percent-encoding, argument injection and a redirection. None is
+flagged. Four do what they intend on the vulnerable app's command line, where nothing is executed;
+the triple-encoded one arrives as an odd host name and gets nowhere. No sample: a POST body or header (the app reads neither); a blind injection answers like
+any request and is not an evasion of the detector.
 
 ## SOC triage checklist
 

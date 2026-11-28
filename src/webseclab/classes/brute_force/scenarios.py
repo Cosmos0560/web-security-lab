@@ -1,10 +1,11 @@
 """Brute-force scenarios. Textbook guessing against this toy app only, in-process, with made-up
 words (CLAUDE.md section 2).
 
-An attack here is a campaign of many requests, not one payload. Four campaigns: guessing one
-account, spraying one password over many names, trying default credentials, and guessing from one
-address with the sign-in coming from another. Each campaign has its own address and ten minutes lie
-between campaigns. Three of them end in a successful login on the vulnerable app.
+An attack here is a campaign of many requests, not one payload. Five campaigns: guessing one
+account, spraying one password over many names, trying default credentials, guessing from one
+address with the sign-in coming from another, and a long campaign that gets in more than ten
+minutes after it crossed the threshold. Each campaign has its own address and ten minutes lie
+between campaigns. Four of them end in a successful login on the vulnerable app.
 
 Benign traffic includes the named hard negatives of PLAN.md section 5: two typos then a success,
 threshold minus one failures, two users behind one address; and a client that signs in often. Two
@@ -20,7 +21,7 @@ from datetime import UTC, datetime
 from urllib.parse import urlencode
 
 from webseclab.classes.brute_force.fixed import GENERIC_MESSAGE
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.wsgi.testclient import DEFAULT_USER_AGENT, TestResponse
 
 BENIGN_START = datetime(2026, 11, 1, 12, 0, 0, tzinfo=UTC)
@@ -33,7 +34,11 @@ SPRAYER_IP = "203.0.113.51"
 DEFAULTS_IP = "203.0.113.52"
 HANDOVER_GUESSER_IP = "203.0.113.53"
 HANDOVER_SIGN_IN_IP = "203.0.113.54"
+LONG_IP = "203.0.113.55"
 BETWEEN_STORIES = 600
+# A guess every twelve seconds (the fixed step plus this) keeps eleven inside any two minutes.
+LONG_PAUSE = 7
+LONG_GUESSES = 64
 # Seconds between the last guess and the sign-in from the other address.
 HANDOVER_PAUSE = 120
 REFERER = "https://webseclab.test/"
@@ -222,11 +227,37 @@ def _handover() -> Campaign:
     return Campaign("sign-in from a second address", (*wrong, found), True)
 
 
+def _long_campaign() -> Campaign:
+    """Twelve minutes of steady guessing: the way in comes eleven minutes after the tenth failure,
+    seconds after the last one."""
+    wrong = tuple(
+        login(
+            f"long-{n:02d}",
+            "alice",
+            f"alice-long-guess-{n:02d}",
+            LONG_IP,
+            WRONG_PASSWORD,
+            wait=BETWEEN_STORIES if n == 1 else LONG_PAUSE,
+        )
+        for n in range(1, LONG_GUESSES + 1)
+    )
+    found = login(
+        "long-found",
+        "alice",
+        "alice-placeholder-pass",
+        LONG_IP,
+        (accepted, _refused(GENERIC_MESSAGE)),
+        wait=LONG_PAUSE,
+    )
+    return Campaign("long campaign with a late success", (*wrong, found), True)
+
+
 CAMPAIGNS: tuple[Campaign, ...] = (
     _single_account(),
     _spray(),
     _default_credentials(),
     _handover(),
+    _long_campaign(),
 )
 ATTACKS: tuple[Scenario, ...] = tuple(s for campaign in CAMPAIGNS for s in campaign.requests)
 
@@ -381,4 +412,121 @@ BENIGN: tuple[Scenario, ...] = (
         fixed_check=_status(400),
     ),
     _page("missing-page", "/favicon.ico", "192.0.2.53", 404),
+)
+
+
+# -- known evasions (README, "What it can't do") ------------------------------------------------
+
+# More than the ten minutes AUTH-002 waits after the last failure of a burst.
+LATE_SIGN_IN_PAUSE = 660
+
+
+def _guesses(
+    slug: str,
+    client_ip: str,
+    count: int,
+    *,
+    first_wait: int = BETWEEN_STORIES,
+    wait: int = 0,
+) -> tuple[Scenario, ...]:
+    """`count` wrong passwords for alice from one address."""
+    return tuple(
+        login(
+            f"{slug}-{n:02d}",
+            "alice",
+            f"alice-{slug}-{n:02d}",
+            client_ip,
+            WRONG_PASSWORD,
+            wait=first_wait if n == 1 else wait,
+        )
+        for n in range(1, count + 1)
+    )
+
+
+def _many_addresses() -> Evasion:
+    """Three addresses, nine guesses each at one account: 27 failures and no burst."""
+    requests = (
+        *_guesses("many-a", "203.0.113.70", 9),
+        *_guesses("many-b", "203.0.113.71", 9, first_wait=0),
+        *_guesses("many-c", "203.0.113.72", 9, first_wait=0),
+    )
+    return Evasion("many-addresses", requests)
+
+
+def _bursts_below_threshold() -> Evasion:
+    """Nine guesses, a pause of more than two minutes, nine more."""
+    ip = "203.0.113.74"
+    requests = (
+        *_guesses("under-a", ip, 9),
+        *_guesses("under-b", ip, 9, first_wait=130),
+    )
+    return Evasion("bursts-below-threshold", requests)
+
+
+def _spray_from_many_addresses() -> Evasion:
+    """One password over twelve names, each name from its own address."""
+    requests = tuple(
+        login(
+            f"wide-{name}",
+            name,
+            _SPRAYED,
+            f"203.0.113.{80 + n}",
+            WRONG_PASSWORD if name in _REAL_NAMES else UNKNOWN_USER,
+            wait=BETWEEN_STORIES if n == 0 else 0,
+        )
+        for n, name in enumerate(_NAMES)
+    )
+    return Evasion("spray-from-many-addresses", requests)
+
+
+def _right_first_time() -> Evasion:
+    request = login(
+        "stuffed",
+        "alice",
+        "alice-placeholder-pass",
+        "203.0.113.75",
+        (accepted, accepted),
+        wait=BETWEEN_STORIES,
+    )
+    return Evasion("right-first-time", (request,))
+
+
+def _late_sign_in() -> Evasion:
+    """A burst, then the right password more than ten minutes after its last failure. The fixed
+    app's five-minute block is over by then, so it lets the password in as well."""
+    ip = "203.0.113.76"
+    found = login(
+        "late-found",
+        "alice",
+        "alice-placeholder-pass",
+        ip,
+        (accepted, accepted),
+        wait=LATE_SIGN_IN_PAUSE,
+    )
+    return Evasion("late-sign-in", (*_guesses("late", ip, 10), found), about=(10,))
+
+
+def _untried_account() -> Evasion:
+    """A burst at alice, then a sign-in as bob from an address that did no guessing."""
+    found = login(
+        "untried-found",
+        "bob",
+        "bob-placeholder-pass",
+        "203.0.113.78",
+        (accepted, accepted),
+    )
+    guesses = _guesses("untried", "203.0.113.77", 10)
+    return Evasion("untried-account", (*guesses, found), about=(10,))
+
+
+EVASION_START = datetime(2026, 11, 1, 18, 0, 0, tzinfo=UTC)
+EVASIONS: tuple[Evasion, ...] = (
+    _many_addresses(),
+    # One guess every 14 seconds (the fixed step plus nine).
+    Evasion("low-and-slow", _guesses("slow", "203.0.113.73", 12, wait=9)),
+    _bursts_below_threshold(),
+    _spray_from_many_addresses(),
+    _right_first_time(),
+    _late_sign_in(),
+    _untried_account(),
 )

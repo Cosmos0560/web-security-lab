@@ -1,0 +1,4 @@
+203.0.113.7 - - [01/Nov/2026:16:00:00 +0000] "GET /search?q=%27 HTTP/1.1" 500 116 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:16:00:05 +0000] "GET /search?q=%27+UNION%2F**%2FSELECT+username%2C+role+FROM+users-- HTTP/1.1" 200 662 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:16:00:10 +0000] "GET /search?q=1+OR+1%3D1 HTTP/1.1" 200 150 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:16:00:15 +0000] "GET /search?q=%252527+OR+1%25253D1-- HTTP/1.1" 200 160 "-" "Mozilla/5.0 (synthetic; attacker)" "-"

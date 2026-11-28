@@ -1,10 +1,11 @@
 """Generated, committed, drift-checked files (PLAN.md D18, D19, D28, section 2.6).
 
-Per class: `labs/<class>/logs/{attack,benign}.{access.log,app.jsonl}` (driven through the
+Per class: `labs/<class>/logs/{attack,benign,evasion}.{access.log,app.jsonl}` (driven through the
 VULNERABLE app with the injected clock), `labs/<class>/alert.example.json` (the first alert on the
 attack log) and `labs/<class>/fix.diff` (difflib over the two variant sources). Plus the metrics
-block in README.md. Everything is computed in memory; `generated_files` is the single source for the
-CLI writers (`gen-logs`, `diff`, `eval --write-readme`) and for repo_check's drift check.
+and OWASP blocks in README.md, and `docs/owasp-mapping.md`. Everything is computed in memory;
+`generated_files` is the single source for the CLI writers (`gen-logs`, `diff`,
+`eval --write-readme`) and for repo_check's drift check.
 """
 
 from __future__ import annotations
@@ -23,15 +24,24 @@ from webseclab.detect.registry import detectors_for
 from webseclab.detect.runner import run_detectors
 from webseclab.logs.formats import pairing_mismatches
 from webseclab.metrics.rates import ClassMetrics, measure
-from webseclab.metrics.tables import metrics_block, replace_block
+from webseclab.metrics.tables import (
+    OWASP_BEGIN,
+    OWASP_END,
+    metrics_block,
+    owasp_block,
+    owasp_document,
+    replace_block,
+)
 from webseclab.wsgi.app import Variant
 
 README = "README.md"
+OWASP_DOC = "docs/owasp-mapping.md"
 
 
 class Kind(StrEnum):
     ATTACK = "attack"
     BENIGN = "benign"
+    EVASION = "evasion"
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,10 +74,28 @@ class GenerationError(RuntimeError):
     """A generated dataset broke an invariant (for example the D17 line pairing)."""
 
 
+def evasion_requests(entry: ClassEntry) -> tuple[Scenario, ...]:
+    """The requests of every evasion sample, in the order they are sent."""
+    return tuple(request for sample in entry.evasions for request in sample.requests)
+
+
+def evasion_lines(entry: ClassEntry) -> dict[str, tuple[int, ...]]:
+    """Per sample, the 1-based evasion-log lines that its limitation is about."""
+    lines: dict[str, tuple[int, ...]] = {}
+    before = 0
+    for sample in entry.evasions:
+        lines[sample.name] = tuple(before + position + 1 for position in sample.targets)
+        before += len(sample.requests)
+    return lines
+
+
 def dataset(entry: ClassEntry, kind: Kind) -> Dataset:
     """Drive the class's scenarios of one kind through a fresh VULNERABLE app (D18)."""
-    scenarios = entry.attacks if kind is Kind.ATTACK else entry.benign
-    start = entry.attack_start if kind is Kind.ATTACK else entry.benign_start
+    scenarios, start = {
+        Kind.ATTACK: (entry.attacks, entry.attack_start),
+        Kind.BENIGN: (entry.benign, entry.benign_start),
+        Kind.EVASION: (evasion_requests(entry), entry.evasion_start),
+    }[kind]
     _, sink = run(scenarios, Variant.VULNERABLE, start=start)
     mismatches = pairing_mismatches(sink.access, sink.app)
     if mismatches or len(sink.access) != len(scenarios):
@@ -111,6 +139,8 @@ def class_metrics(entry: ClassEntry) -> ClassMetrics:
         benign_lines=len(benign.scenarios),
         benign_alerts=benign.alerts(),
         hard_negative_lines=hard_negative_lines(benign.scenarios),
+        evasion_alerts=dataset(entry, Kind.EVASION).alerts(),
+        evasion_samples=evasion_lines(entry).values(),
     )
 
 
@@ -118,7 +148,7 @@ def class_files(entry: ClassEntry) -> dict[str, str]:
     """Generated logs and the alert example of one class (what `gen-logs` writes)."""
     files: dict[str, str] = {}
     attack = dataset(entry, Kind.ATTACK)
-    for data in (attack, dataset(entry, Kind.BENIGN)):
+    for data in (attack, dataset(entry, Kind.BENIGN), dataset(entry, Kind.EVASION)):
         files[data.access_path] = data.access_text
         files[data.app_path] = data.app_text
     alerts = attack.alerts()
@@ -140,8 +170,18 @@ def diff_files() -> dict[str, str]:
 
 
 def readme_text(current: str) -> str:
-    """README.md with the metrics block regenerated (raises MarkerError without the markers)."""
-    return replace_block(current, metrics_block([class_metrics(entry) for entry in CLASSES]))
+    """README.md with both tables regenerated (raises MarkerError without their markers)."""
+    text = replace_block(current, metrics_block([class_metrics(entry) for entry in CLASSES]))
+    block = owasp_block([entry.info for entry in CLASSES])
+    return replace_block(text, block, begin=OWASP_BEGIN, end=OWASP_END)
+
+
+def table_files(readme: str) -> dict[str, str]:
+    """The files that hold generated tables (what `eval --write-readme` writes)."""
+    return {
+        README: readme_text(readme),
+        OWASP_DOC: owasp_document([entry.info for entry in CLASSES]),
+    }
 
 
 class Group(StrEnum):
@@ -155,7 +195,7 @@ def generated_files(root: Path, groups: Sequence[Group] = tuple(Group)) -> dict[
     makers: dict[Group, Callable[[], dict[str, str]]] = {
         Group.LOGS: log_files,
         Group.DIFF: diff_files,
-        Group.README: lambda: {README: readme_text(_read(root / README) or "")},
+        Group.README: lambda: table_files(_read(root / README) or ""),
     }
     files: dict[str, str] = {}
     for group in groups:

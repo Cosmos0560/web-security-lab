@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from webseclab.classes.brute_force.scenarios import FORM_TYPE, accepted, login_body
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.lab.seed import INVOICES
 from webseclab.wsgi.testclient import DEFAULT_USER_AGENT, TestResponse
 
@@ -223,4 +223,55 @@ BENIGN: tuple[Scenario, ...] = (
     _page("signed-out", "/api/invoices/1001", "192.0.2.63", 401),
     _page("signed-out-list", "/api/invoices", "192.0.2.63", 401),
     _page("missing-page", "/favicon.ico", "192.0.2.63", 404),
+)
+
+
+# -- known evasions (README, "What it can't do") ------------------------------------------------
+
+
+def _reads(
+    slug: str,
+    username: str,
+    client_ip: str,
+    ids: Iterable[int],
+    *,
+    first_wait: int = BETWEEN_STORIES,
+    wait: int = 0,
+) -> tuple[Scenario, ...]:
+    """Sign in, then read the given invoices, `wait` seconds apart on top of the fixed step."""
+    first = sign_in(username, client_ip, agent=ATTACKER_AGENT, session=slug, wait=first_wait)
+    reads = tuple(
+        read(
+            f"{slug}-{invoice_id}",
+            invoice_id,
+            username,
+            client_ip,
+            agent=ATTACKER_AGENT,
+            session=slug,
+            wait=wait,
+        )
+        for invoice_id in ids
+    )
+    return (first, *reads)
+
+
+def _sample(name: str, *visits: tuple[Scenario, ...]) -> Evasion:
+    """One sample of one or more visits; it is about the reads, not the sign-ins."""
+    requests = tuple(request for visit in visits for request in visit)
+    about = tuple(i for i, request in enumerate(requests) if request.target != "/login")
+    return Evasion(name, requests, about=about)
+
+
+EVASION_START = datetime(2026, 11, 1, 19, 0, 0, tzinfo=UTC)
+EVASIONS: tuple[Evasion, ...] = (
+    # Nineteen ids per session and per address: 38 invoices, and no enumeration alert.
+    _sample(
+        "spread-over-sessions",
+        _reads("spread-a", "bob", "203.0.113.63", range(1001, 1020)),
+        _reads("spread-b", "bob", "203.0.113.64", range(1021, 1040), first_wait=0),
+    ),
+    # One new id every 16 seconds: at most nineteen inside any five minutes.
+    _sample("low-and-slow", _reads("slow", "bob", "203.0.113.65", range(1001, 1023), wait=11)),
+    # Whoever holds the administrator's password may read everything.
+    _sample("administrator-account", _reads("taken", "admin", "203.0.113.66", (1002, 1011, 1044))),
 )

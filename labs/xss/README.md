@@ -155,6 +155,13 @@ release in P6.
   entities) is a false positive, because the detector decodes entities before matching.
 - An alert means an attempt, not that script ran: on the fixed app the same request is harmless.
 
+Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
+[logs/evasion.app.jsonl](logs/evasion.app.jsonl)), three samples: a payload after the first 200
+characters of a comment, a handler outside the detector's list and three rounds of
+percent-encoding. None is flagged. The first two reach the page unescaped on the vulnerable app; the
+third gets nowhere there. No sample: DOM-based XSS, script-block and unquoted-attribute contexts, a
+body, header or cookie the app does not read, other encodings and obfuscated JavaScript.
+
 ## SOC triage checklist
 
 1. Which rule? 001 is a request someone must be lured into sending; 002 is already stored and

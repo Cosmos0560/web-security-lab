@@ -46,6 +46,22 @@ class Scenario:
 
 
 @dataclass(frozen=True, slots=True)
+class Evasion:
+    """One known-evasion sample: one item of the class writeup's "What it can't do", as one or
+    more requests. Its oracles say how the app answers, whether or not the request gets anywhere."""
+
+    name: str
+    requests: tuple[Scenario, ...]
+    # Positions in `requests` that the limitation is about; empty means every request. A burst
+    # that another rule rightly flags is not what a sample about the sign-in after it is about.
+    about: tuple[int, ...] = ()
+
+    @property
+    def targets(self) -> tuple[int, ...]:
+        return self.about or tuple(range(len(self.requests)))
+
+
+@dataclass(frozen=True, slots=True)
 class ScenarioResult:
     scenario: Scenario
     response: TestResponse

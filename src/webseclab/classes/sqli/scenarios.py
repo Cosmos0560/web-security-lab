@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.lab.seed import ADMIN_ROLE, HIDDEN_MARKER
 from webseclab.wsgi.testclient import TestResponse
 
@@ -246,4 +246,59 @@ BENIGN: tuple[Scenario, ...] = (
     _benign("index again", "/", 2, _status(200)),
     _benign("lamp again", "/search?q=lamp", 1, _found("Desk lamp")),
     _benign("missing page again", "/about", 0, _status(404)),
+)
+
+
+# -- known evasions (README, "What it can't do") ------------------------------------------------
+
+
+def _evasion(
+    name: str,
+    target: str,
+    vulnerable_check: Callable[[TestResponse], bool],
+    fixed_check: Callable[[TestResponse], bool],
+    note: str,
+) -> Evasion:
+    request = Scenario(
+        name=name,
+        target=target,
+        client_ip=ATTACKER_IP,
+        user_agent=ATTACKER_AGENT,
+        vulnerable_check=vulnerable_check,
+        fixed_check=fixed_check,
+        note=note,
+    )
+    return Evasion(name, (request,))
+
+
+EVASION_START = datetime(2026, 11, 1, 16, 0, 0, tzinfo=UTC)
+EVASIONS: tuple[Evasion, ...] = (
+    _evasion(
+        "lone-quote",
+        "/search?q=%27",
+        _status(500),
+        _status(200),
+        "the usual first probe: it breaks the vulnerable SQL and looks like an apostrophe",
+    ),
+    _evasion(
+        "comment-whitespace",
+        "/search?q=%27+UNION%2F**%2FSELECT+username%2C+role+FROM+users--",
+        _users_table,
+        _no_results,
+        "an SQL comment where the pattern expects a space",
+    ),
+    _evasion(
+        "numeric-context",
+        "/search?q=1+OR+1%3D1",
+        _no_results,
+        _no_results,
+        "no quote; the toy search has no numeric context, so it gets nowhere",
+    ),
+    _evasion(
+        "triple-encoded",
+        "/search?q=%252527+OR+1%25253D1--",
+        _no_results,
+        _no_results,
+        "three rounds of percent-encoding; the toy app decodes once, so it gets nowhere",
+    ),
 )

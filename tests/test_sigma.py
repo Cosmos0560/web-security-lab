@@ -15,7 +15,10 @@ from typing import cast
 
 import pytest
 import yaml
+from sigma.backends.elasticsearch.elasticsearch_lucene import LuceneBackend
+from sigma.backends.splunk.splunk import SplunkBackend
 from sigma.collection import SigmaCollection
+from sigma.conversion.base import TextQueryBackend
 from sigma.correlations import SigmaCorrelationRule
 from sigma.plugins import InstalledSigmaPlugins
 from sigma.rule import SigmaRule
@@ -59,6 +62,68 @@ def test_rules_validate_offline_with_the_gate_config() -> None:
     # pySigma 1.5.1 annotates the argument as normal rules only; it validates correlations too.
     every = cast("Iterator[SigmaRule]", iter(collection.rules))
     assert list(validator.validate_rules(every)) == []
+
+
+# -- conversion (PLAN.md D10): Splunk and Lucene, no pipeline, in memory, nothing committed --------
+
+BACKENDS: dict[str, type[TextQueryBackend]] = {"splunk": SplunkBackend, "lucene": LuceneBackend}
+NO_CORRELATION = (NotImplementedError, "Backend does not support correlation rules")
+Refusals = dict[str, tuple[type[Exception], str]]
+AUTH = "brute_force/sigma/weblab_auth_001.yml"
+CMDI = "cmdi/sigma/weblab_cmdi_001.yml"
+IDOR = "idor/sigma/weblab_idor_002.yml"
+PATH = "path_traversal/sigma/weblab_path_001.yml"
+SQLI = "sqli/sigma/weblab_sqli_001.yml"
+XSS = "xss/sigma/weblab_xss_001.yml"
+# Every rule document by file and title, with the backends that refuse it and how. A refusal that
+# is not listed here fails the test, and so does a listed one that stops happening.
+RULES: dict[tuple[str, str], Refusals] = {
+    (AUTH, "Failed login at the toy app"): {},
+    (AUTH, "Repeated failed logins from one address"): {"lucene": NO_CORRELATION},
+    (CMDI, "Command injection indicators in the query string"): {},
+    (IDOR, "Invoice requested at the toy app"): {},
+    (IDOR, "Invoice id enumeration from one address"): {"lucene": NO_CORRELATION},
+    (PATH, "Path traversal indicators in the query string"): {},
+    (SQLI, "SQL injection indicators in the search query string"): {},
+    (XSS, "Reflected XSS indicators in the query string"): {},
+}
+
+
+def documents(path: str) -> list[dict[str, object]]:
+    return list(yaml.safe_load_all((REPO / "labs" / path).read_text(encoding="utf-8")))
+
+
+@pytest.mark.reads_repository
+def test_the_conversion_table_lists_every_rule() -> None:
+    found = {
+        (path.relative_to(REPO / "labs").as_posix(), str(document["title"]))
+        for path in (REPO / "labs").glob("*/sigma/*.yml")
+        for document in documents(path.relative_to(REPO / "labs").as_posix())
+    }
+    assert found == set(RULES)
+
+
+@pytest.mark.slow  # pySigma conversions of every rule
+@pytest.mark.reads_repository
+@pytest.mark.parametrize("backend", list(BACKENDS))
+@pytest.mark.parametrize(("path", "title"), list(RULES), ids=[title for _, title in RULES])
+def test_every_rule_converts_or_is_refused_as_listed(path: str, title: str, backend: str) -> None:
+    (document,) = [d for d in documents(path) if d["title"] == title]
+    # A correlation needs its base rule beside it; any other rule is converted on its own, because
+    # pySigma emits nothing for a base rule that a correlation in the same collection refers to.
+    chosen = documents(path) if "correlation" in document else [document]
+    collection = SigmaCollection.from_yaml(yaml.safe_dump_all(chosen))
+    converter = BACKENDS[backend]()
+    refusal = RULES[path, title].get(backend)
+    if refusal is not None:
+        error, message = refusal
+        with pytest.raises(error, match=message):
+            converter.convert(collection)
+        return
+    (query,) = converter.convert(collection)
+    assert isinstance(query, str)
+    assert "cs-uri-" in query  # every rule here selects by the request target
+    assert ("stats" in query) == ("correlation" in document)
 
 
 @pytest.mark.reads_repository

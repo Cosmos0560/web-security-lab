@@ -63,8 +63,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate = commands.add_parser("eval", help="print or regenerate the metrics table")
     mode = evaluate.add_mutually_exclusive_group()
-    mode.add_argument("--write-readme", action="store_true", help="write the table into README.md")
-    mode.add_argument("--check", action="store_true", help="only report README drift (exit 1)")
+    mode.add_argument(
+        "--write-readme",
+        action="store_true",
+        help="write the tables into README.md and docs/owasp-mapping.md",
+    )
+    mode.add_argument("--check", action="store_true", help="only report table drift (exit 1)")
     evaluate.add_argument("--root", type=Path, default=Path("."), help="repository root")
     return parser
 

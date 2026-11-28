@@ -40,5 +40,8 @@ traffic works on both; the detector flags every attack line and no benign line o
 (h) A short numbered checklist for the analyst who receives the alert.
 
 Required files next to the README: `fix.diff`, `alert.example.json`, `logs/attack.access.log`,
-`logs/attack.app.jsonl`, `logs/benign.access.log`, `logs/benign.app.jsonl`, and at least one
-`sigma/*.yml` rule.
+`logs/attack.app.jsonl`, `logs/benign.access.log`, `logs/benign.app.jsonl`,
+`logs/evasion.access.log`, `logs/evasion.app.jsonl`, and at least one `sigma/*.yml` rule.
+
+The evasion logs hold one sample per item of "What it can't do" that the toy app can express.
+`tests/test_evasion.py` pins, per sample, the item it demonstrates and the rules that flag it.

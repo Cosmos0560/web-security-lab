@@ -162,6 +162,14 @@ Each of these is a way past a detector, written so that it can be scripted as a 
   reads twenty or more invoices in five minutes, and a user with many invoices opening each one.
 - An enumeration alert on a fixed application means probing, not a leak.
 
+Evasion set ([logs/evasion.access.log](logs/evasion.access.log),
+[logs/evasion.app.jsonl](logs/evasion.app.jsonl)), three samples: ids spread over two sessions and
+addresses, one new id every 16 seconds, and an administrator account reading three invoices. Two are
+flagged and one is not. The first two stay below WEBLAB-IDOR-002, as listed above, but they read
+other users' invoices, so WEBLAB-IDOR-001 flags them from the app log; without that log all three
+are missed. No sample: a few chosen ids (already in the attack log), other ways of naming an object
+(the toy app has none), a missing owner field and the Sigma bucket boundary.
+
 ## SOC triage checklist
 
 1. For WEBLAB-IDOR-001, treat it as a disclosure: the line already says who got whose invoice.

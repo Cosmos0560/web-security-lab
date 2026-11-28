@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.lab.seed import OUTSIDE_ROOT_MARKER
 from webseclab.wsgi.testclient import TestResponse
 
@@ -172,4 +172,39 @@ BENIGN: tuple[Scenario, ...] = (
         vulnerable_check=_status(404),
         fixed_check=_status(404),
     ),
+)
+
+
+# -- known evasions (README, "What it can't do") ------------------------------------------------
+
+
+def _evasion(name: str, value: str, fixed_status: int, note: str) -> Evasion:
+    """None of these gets anywhere on the toy app: they are attempts the detector does not see."""
+    request = Scenario(
+        name=name,
+        target=f"/download?file={value}",
+        client_ip=ATTACKER_IP,
+        user_agent=ATTACKER_AGENT,
+        vulnerable_check=_status(404),
+        fixed_check=_status(fixed_status),
+        note=note,
+    )
+    return Evasion(name, (request,))
+
+
+EVASION_START = datetime(2026, 11, 1, 20, 0, 0, tzinfo=UTC)
+EVASIONS: tuple[Evasion, ...] = (
+    _evasion(
+        "triple-encoded",
+        "..%25252f..%25252f..%25252fetc%25252fpasswd",
+        404,
+        "three rounds of percent-encoding; the toy app decodes twice",
+    ),
+    _evasion(
+        "four-dots",
+        "....//....//....//etc/passwd",
+        404,
+        "`....//`, which a filter that strips `../` once would turn into `../`",
+    ),
+    _evasion("windows-path", "C:%5CWindows%5Cwin.ini", 400, "an absolute Windows path"),
 )

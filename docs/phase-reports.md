@@ -151,3 +151,19 @@ Python 3.14.4; 1832 passed; coverage 98.02%; file-set check 156 walked, 156 list
 
 Owner decision after the commit: all seven P5 deviations and interpretations accepted (PLAN.md
 changelog). No P5 decision is open; the CI result is still to be reported by the owner.
+
+## P5b. Evasion sets, Sigma conversion, final tables (2026-11-28)
+
+Owner change recorded first (PLAN.md changelog, sections 2.5 and 2.7): the WEBLAB-AUTH-002 window is
+anchored on the last failure of the burst. Fast gate on the final code: 40.4 s, 1849 passed, 51
+deselected, 97.56%. Not committed.
+
+Built: WEBLAB-AUTH-002 re-anchored on the last failure, with a long campaign that succeeds late and is flagged (brute force 111 attack / 42 benign); 25 known-evasion samples over the six classes (`labs/*/logs/evasion.*`, 2 flagged, both IDOR by WEBLAB-IDOR-001) and their metrics column; Splunk and Lucene conversion of all eight rule documents (only the two correlation rules refused, by Lucene); metrics and OWASP tables in README.md and `docs/owasp-mapping.md`, drift-checked; the IPv6 zone-id finding in the cmdi writeup.
+Tests added: 68 (1900 total, all in the full gate): evasion sets 34, Sigma conversion 17, table layout and drift (manual edits included) 8, brute force 7, evasion files required by `repo_check` 2.
+Real coverage: 98.07% branch (Windows full gate, all 11 steps passed, 1900 passed).
+Known gaps: evasion samples were written from the writeups' own lists, so they show that those statements hold, not how robust the detectors are; many "What it can't do" items have no sample (listed per writeup); several samples get nowhere on the toy app; converted Sigma queries are never run against a SIEM; with the new window a client that keeps failing at least every two minutes after a burst keeps it active, so its later successes stay high alerts; WSL full gate and CI have not run on P5b.
+Deviations from PLAN.md: eight deviations and interpretations, in the PLAN.md changelog entry "2026-11-28, P5b deviations and interpretations", awaiting acceptance: the gap-rule reading of "stays active"; the changed brute-force limitation list; the added campaign; what a sample is and when it counts as flagged; which items have no sample; samples that fail or that the fixed app allows; the IDOR 2/3; the new required files and generated document.
+Graphify: used, `graphify update .` at the start; no query was needed because the plan sections and the file list named every file P5b touched
+
+Owner decision after the report: all eight P5b deviations and interpretations accepted (PLAN.md
+changelog). No P5b decision is open.

@@ -131,6 +131,8 @@ CLASS_REQUIRED_FILES = (
     "logs/attack.app.jsonl",
     "logs/benign.access.log",
     "logs/benign.app.jsonl",
+    "logs/evasion.access.log",
+    "logs/evasion.app.jsonl",
 )
 COVERAGE_LINE = "Python detector vs Sigma rule:"
 WEBSERVER_FIELDS = frozenset(

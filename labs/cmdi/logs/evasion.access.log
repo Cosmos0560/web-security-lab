@@ -1,0 +1,5 @@
+203.0.113.60 - - [01/Nov/2026:21:00:00 +0000] "GET /ping?host=192.0.2.10;date HTTP/1.1" 200 194 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.60 - - [01/Nov/2026:21:00:05 +0000] "GET /ping?host=192.0.2.10;w''hoami HTTP/1.1" 200 196 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.60 - - [01/Nov/2026:21:00:10 +0000] "GET /ping?host=192.0.2.10%25253Bid HTTP/1.1" 200 169 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.60 - - [01/Nov/2026:21:00:15 +0000] "GET /ping?host=-h HTTP/1.1" 200 154 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.60 - - [01/Nov/2026:21:00:20 +0000] "GET /ping?host=192.0.2.10%3Eout.txt HTTP/1.1" 200 159 "-" "Mozilla/5.0 (synthetic; attacker)" "-"

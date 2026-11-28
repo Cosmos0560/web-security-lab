@@ -20,7 +20,7 @@ from webseclab.classes.idor import vulnerable as idor_vulnerable
 from webseclab.classes.path_traversal import fixed as path_fixed
 from webseclab.classes.path_traversal import scenarios as path_scenarios
 from webseclab.classes.path_traversal import vulnerable as path_vulnerable
-from webseclab.classes.scenarios import Scenario
+from webseclab.classes.scenarios import Evasion, Scenario
 from webseclab.classes.sqli import fixed as sqli_fixed
 from webseclab.classes.sqli import scenarios as sqli_scenarios
 from webseclab.classes.sqli import vulnerable as sqli_vulnerable
@@ -42,6 +42,8 @@ class ClassEntry:
     attack_start: datetime
     benign: tuple[Scenario, ...]
     benign_start: datetime
+    evasions: tuple[Evasion, ...]
+    evasion_start: datetime
 
     def routes_factory(self, *, vulnerable: bool) -> RoutesFactory:
         factory: RoutesFactory = (self.vulnerable if vulnerable else self.fixed).routes
@@ -57,6 +59,8 @@ CLASSES: tuple[ClassEntry, ...] = (
         sqli_scenarios.ATTACK_START,
         sqli_scenarios.BENIGN,
         sqli_scenarios.BENIGN_START,
+        sqli_scenarios.EVASIONS,
+        sqli_scenarios.EVASION_START,
     ),
     ClassEntry(
         xss.INFO,
@@ -66,6 +70,8 @@ CLASSES: tuple[ClassEntry, ...] = (
         xss_scenarios.ATTACK_START,
         xss_scenarios.BENIGN,
         xss_scenarios.BENIGN_START,
+        xss_scenarios.EVASIONS,
+        xss_scenarios.EVASION_START,
     ),
     ClassEntry(
         brute_force.INFO,
@@ -75,6 +81,8 @@ CLASSES: tuple[ClassEntry, ...] = (
         brute_scenarios.ATTACK_START,
         brute_scenarios.BENIGN,
         brute_scenarios.BENIGN_START,
+        brute_scenarios.EVASIONS,
+        brute_scenarios.EVASION_START,
     ),
     ClassEntry(
         idor.INFO,
@@ -84,6 +92,8 @@ CLASSES: tuple[ClassEntry, ...] = (
         idor_scenarios.ATTACK_START,
         idor_scenarios.BENIGN,
         idor_scenarios.BENIGN_START,
+        idor_scenarios.EVASIONS,
+        idor_scenarios.EVASION_START,
     ),
     ClassEntry(
         path_traversal.INFO,
@@ -93,6 +103,8 @@ CLASSES: tuple[ClassEntry, ...] = (
         path_scenarios.ATTACK_START,
         path_scenarios.BENIGN,
         path_scenarios.BENIGN_START,
+        path_scenarios.EVASIONS,
+        path_scenarios.EVASION_START,
     ),
     ClassEntry(
         cmdi.INFO,
@@ -102,6 +114,8 @@ CLASSES: tuple[ClassEntry, ...] = (
         cmdi_scenarios.ATTACK_START,
         cmdi_scenarios.BENIGN,
         cmdi_scenarios.BENIGN_START,
+        cmdi_scenarios.EVASIONS,
+        cmdi_scenarios.EVASION_START,
     ),
 )
 
