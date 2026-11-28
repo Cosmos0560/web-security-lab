@@ -1,0 +1,24 @@
+# Environments (the only venv is .venv, CLAUDE.md section 1)
+.venv/
+
+# Graphify output is never committed (CLAUDE.md section 7)
+graphify-out/
+
+# Python and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Build output
+build/
+dist/
+*.egg-info/
+
+# Local Claude Code settings
+.claude/settings.local.json

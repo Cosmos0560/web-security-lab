@@ -1,0 +1,5 @@
+# LF everywhere (CLAUDE.md section 6, invariant 8); repo_check also rejects CRLF.
+* text=auto eol=lf
+
+*.gif binary
+*.png binary

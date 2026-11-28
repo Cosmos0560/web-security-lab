@@ -1,0 +1,83 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "web-security-lab"
+dynamic = ["version"]
+description = "Blue-team writeups for six web vulnerability classes on a stdlib-only, in-process toy WSGI app."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+# Zero runtime dependencies (PLAN.md D2); repo_check enforces it.
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+
+[project.optional-dependencies]
+# Exact pins (PLAN.md D5, D25, section 1.1). Development and CI only.
+dev = [
+    "pySigma==1.5.1",
+    "sigma-cli==3.1.0",
+    "pySigma-backend-splunk==2.1.0",
+    "pySigma-backend-elasticsearch==2.1.1",
+    "ruff==0.17.4",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "PyYAML==6.0.3",
+    "types-PyYAML==6.0.12.20261103",
+]
+
+[project.scripts]
+webseclab = "webseclab.cli:main"
+
+[tool.hatch.version]
+# The single version source (PLAN.md D31).
+path = "src/webseclab/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/webseclab"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "scripts", "tests"]
+mypy_path = ["src", "."]
+explicit_package_bases = true
+warn_unreachable = true
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+# The guard is also in addopts so that a bare pytest run is guarded too; the gate passes it again,
+# which pytest treats as the same plugin.
+addopts = ["--strict-markers", "--strict-config", "-p", "scripts.pytest_guard"]
+xfail_strict = true
+filterwarnings = ["error"]
+markers = [
+    "slow: takes more than about one second; excluded from the fast gate, run by --full and CI",
+    "reads_repository: reads files of this repository instead of temporary directories only",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["src/webseclab", "scripts"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
