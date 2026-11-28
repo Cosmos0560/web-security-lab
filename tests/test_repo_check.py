@@ -368,6 +368,7 @@ def test_main_usage_errors(tmp_path: Path) -> None:
     assert "unsupported .gitignore negation" in out.getvalue()
 
 
+@pytest.mark.slow  # the gate's repo-check step runs the same check on every commit
 @pytest.mark.reads_repository
 def test_real_repository_is_clean() -> None:
     out = io.StringIO()

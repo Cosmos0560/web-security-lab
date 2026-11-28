@@ -16,7 +16,7 @@ per client address.
 |---|---|
 | OWASP Top 10 2021 | [A07:2021 Identification and Authentication Failures](https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/) |
 | CWE | [CWE-307](https://cwe.mitre.org/data/definitions/307.html), improper restriction of excessive authentication attempts |
-| Rule | WEBLAB-AUTH-001, severity medium |
+| Rules | WEBLAB-AUTH-001 (failed-login burst), severity medium; WEBLAB-AUTH-002 (success after a burst), severity high |
 | Endpoint | `POST /login` |
 
 The seed users and their placeholder passwords are defined once, in `src/webseclab/lab/seed.py`.
@@ -26,8 +26,8 @@ They are not secrets.
 
 Excerpts of the committed, generated logs in [logs/](logs/) (`webseclab gen-logs` drives the
 scenarios through the vulnerable app with an injected clock; nothing is hand-written). The attack
-log holds three campaigns from three addresses: guessing one account, spraying one password over
-twelve names, and trying ten default credentials.
+log holds four campaigns: guessing one account, spraying one password over twelve names, trying ten
+default credentials, and guessing from one address with the sign-in coming from another.
 
 Attack, access log ([logs/attack.access.log](logs/attack.access.log)): the first guess, the guess
 that got in, and the first sprayed name.
@@ -47,8 +47,9 @@ the app log does. Passwords are in neither.
 ```
 
 Benign ([logs/benign.access.log](logs/benign.access.log)): the hard negatives are two typos then a
-success, nine failures in under a minute (one short of the threshold), two users behind one address,
-and a monitoring client that signs in twelve times in a row.
+success, nine failures in under a minute (one short of the threshold) and the right password a few
+minutes later, four typos then a success, two users behind one address, and a monitoring client that
+signs in twelve times in a row.
 
 ```
 198.51.100.50 - - [01/Nov/2026:12:00:05 +0000] "POST /login HTTP/1.1" 401 119 "-" "Mozilla/5.0 (synthetic)" "-"
@@ -57,13 +58,20 @@ and a monitoring client that signs in twelve times in a row.
 
 ## Detection
 
-Python detector: `src/webseclab/classes/brute_force/detector.py`. A failed login is a 401 answer to
-`POST /login` in the access log. Per client address, a window of 120 seconds slides over the
-failures; ten or more inside it flag every line in the window, and windows that share lines become
-one alert. Exactly 120 seconds apart still counts. The app log adds the attempted names: one name
-means one targeted account, many means a spray.
+Python detectors: `src/webseclab/classes/brute_force/detector.py`.
 
-Sigma rule: [sigma/weblab_auth_001.yml](sigma/weblab_auth_001.yml), two documents. A base rule
+WEBLAB-AUTH-001. A failed login is a 401 answer to `POST /login` in the access log. Per client
+address, a window of 120 seconds slides over the failures; ten or more inside it flag every line in
+the window, and windows that share lines become one alert. Exactly 120 seconds apart still counts.
+The app log adds the attempted names: one name means one targeted account, many means a spray.
+
+WEBLAB-AUTH-002, severity high: a successful login (app log `auth.login_succeeded`) within ten
+minutes after the tenth failure of an AUTH-001 burst, when it comes from the burst's address or is
+for an account the burst had tried by then. One alert per successful login; its `evidence` says how
+long after the crossing it was, where the burst came from and which of the two matched. It needs the
+app log.
+
+Sigma rule (WEBLAB-AUTH-001): [sigma/weblab_auth_001.yml](sigma/weblab_auth_001.yml), two documents. A base rule
 (`cs-method: POST`, `cs-uri-stem: /login`, `sc-status: 401`) and a correlation rule
 (`type: event_count`, `group-by: c-ip`, `timespan: 2m`, `gte: 10`). It passes `sigma check` in the
 gate and converts to Splunk. The Lucene target has no correlation support and refuses it.
@@ -83,14 +91,22 @@ Example alert ([alert.example.json](alert.example.json), the first alert on the 
 }
 ```
 
-The attack log has 35 lines and 33 are flagged: the two guesses that got in are 200 answers, not
-failures. Look for them after the alert (see the checklist).
+The attack log has 46 lines and all are flagged: 43 failures by WEBLAB-AUTH-001 and the three
+logins that got in by WEBLAB-AUTH-002. The last of the three comes from an address that did no
+guessing, so only the account ties it to the burst:
 
-Python detector vs Sigma rule: both count 401 answers to `POST /login` per address, threshold ten in
-two minutes. The Python window slides with the events; the Splunk conversion of the Sigma rule cuts
-time into fixed two-minute buckets, so it can miss a burst that a bucket boundary splits in two. The
-Python detector also decodes the path (`/%6cogin`) and names the attempted users from the app log;
-the Sigma rule sees only the access log.
+```
+WEBLAB-AUTH-002 ... line 46: ... evidence "login of bob succeeded 125 s after 10 failed logins from 203.0.113.53; matched by account"
+```
+
+Python detector vs Sigma rule: for WEBLAB-AUTH-001 both count 401 answers to `POST /login` per
+address, threshold ten in two minutes. The Python window slides with the events; the Splunk
+conversion of the Sigma rule cuts time into fixed two-minute buckets, so it can miss a burst that a
+bucket boundary splits in two. The Python detector also decodes the path (`/%6cogin`) and names the
+attempted users from the app log; the Sigma rule sees only the access log. WEBLAB-AUTH-002 is
+Python only, with no Sigma rule: a `temporal_ordered` correlation over the burst rule and a success
+rule passes validation, but the pinned Splunk backend refuses that correlation type, and the access
+log does not say which account signed in.
 
 ## Vulnerable and fixed code
 
@@ -117,8 +133,9 @@ drift-checked. The core of it:
 
 - Throttling is checked before the password, so a locked-out guesser learns nothing, not even that
   a guess was right. Throttled attempts are not counted again, so the block ends on time.
-- A throttled attempt gets the same 401 and page as a wrong password. The server's own log still
-  says `auth.throttled` with `retry_after_s`, and access-log rules keep seeing every attempt.
+- A throttled attempt gets the same 401 and page as a wrong password: a generic response gives an
+  attacker no throttling oracle. The server's own log still says `auth.throttled` with
+  `retry_after_s`.
 - Per account stops one account guessed from many addresses; per address stops one address trying
   many accounts. Unknown names are counted like real ones.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 with 600,000 iterations and compared in
@@ -132,14 +149,17 @@ logs carry a separate label such as `sess-0001`.
 
 `tests/test_brute_force.py`, parametrized over both variants:
 
-- two campaigns end in the right password: it gets in on VULNERABLE and is refused on FIXED;
+- three campaigns end in the right password: it gets in on VULNERABLE and is refused on FIXED;
 - throttling is proven by moving an injected clock, never by waiting: five failures block the next
   attempt, per account and per address, until the first failure is five minutes old, and throttled
   attempts do not extend the block;
 - a throttled answer is byte-identical to a wrong password; only FIXED hides whether a name exists;
-- thirty-six benign requests work on both variants;
-- the detector flags every failed attempt on the logs of both variants and nothing in benign
-  traffic; nine failures are quiet and ten are not; 120 seconds counts and 121 does not;
+- forty-two benign requests work on both variants;
+- WEBLAB-AUTH-001 flags the failed attempts of every burst on the logs of both variants and nothing
+  in benign traffic; nine failures are quiet and ten are not; 120 seconds counts and 121 does not;
+- WEBLAB-AUTH-002 flags each of the three logins that got in, by address, by account or both;
+  nine failures before a success are quiet; ten minutes after the crossing counts and one second
+  more does not;
 - no log line holds a password.
 
 `tests/test_window.py` covers the sliding window itself.
@@ -148,11 +168,12 @@ logs carry a separate label such as `sess-0001`.
 
 | Technique | Why |
 |---|---|
-| [T1110.001](https://attack.mitre.org/techniques/T1110/001/) Brute Force: Password Guessing | repeated guesses against the login |
+| [T1110.001](https://attack.mitre.org/techniques/T1110/001/) Brute Force: Password Guessing | repeated guesses against one account |
+| [T1110.003](https://attack.mitre.org/techniques/T1110/003/) Brute Force: Password Spraying | one password tried over many names from one address |
 
-Tactic: credential access. One campaign here sprays a password over many names, which ATT&CK lists
-separately as password spraying; the rule carries the guessing id only. The ids are re-checked by
-the owner against the current ATT&CK release in P6.
+Tactic: credential access. Both AUTH rules carry both ids: they count failures per address and do
+not tell the two apart (the `evidence` of AUTH-001, one name or many, does). The ids are re-checked
+by the owner against the current ATT&CK release in P6.
 
 ## What it can't do
 
@@ -170,17 +191,24 @@ Each of these is a way past the detector, written so that it can be scripted as 
   endpoint, a password reset), is not counted: only 401 answers to `POST /login`.
 - Splunk conversion of the Sigma rule only: five failures just before a two-minute boundary and five
   just after it fall into two buckets of five.
-- A success that follows a burst is not part of the alert.
+- WEBLAB-AUTH-002 counts its ten minutes from the moment the threshold was crossed: a campaign that
+  keeps guessing and gets in eleven minutes after that is missed, however recent the last failure.
+- A guesser who waits more than ten minutes before signing in is missed too, and so is anyone whose
+  guessing never crossed the AUTH-001 threshold.
+- A sign-in from another address with an account the burst never tried is not connected to it.
 - False positives: many users behind one address mistyping at once, or a client that keeps retrying
-  a password that was changed.
+  a password that was changed. For AUTH-002, the real owner of a targeted account who signs in
+  within ten minutes of a spray raises a high alert, and so does a neighbour behind the same address
+  as a burst.
 - The fixed variant has costs of its own: five wrong guesses lock the real owner out for five
   minutes, the counters live in one process's memory, and there is no second factor.
 
 ## SOC triage checklist
 
 1. Read `evidence`: one user name (that account is targeted) or many (spraying)?
-2. Search the access log for a 200 to `POST /login` from the same `src_ip` after the first failure.
-   If there is one, treat the account as compromised.
+2. Is there a WEBLAB-AUTH-002 alert for the same source? Treat that account as compromised unless
+   its owner confirms the sign-in. Past its ten minutes, search the access log for a 200 to
+   `POST /login` from the burst's `src_ip`, and the app log for a success of a targeted account.
 3. In the app log, take that success's `user` and `session_id` and list everything the session did.
 4. Check whether the same names are being tried from other addresses at lower rates.
 5. Reset the affected passwords, end their sessions, and block or rate-limit the source.

@@ -379,6 +379,7 @@ def test_main_usage_errors(tmp_path: Path) -> None:
     assert "no such path" in out.getvalue()
 
 
+@pytest.mark.slow  # the gate's ast-check step runs the same check on every commit
 @pytest.mark.reads_repository
 def test_real_src_and_tests_are_clean() -> None:
     out = io.StringIO()

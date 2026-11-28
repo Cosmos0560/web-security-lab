@@ -14,8 +14,8 @@ INFO = ClassInfo(
     title="Brute force",
     owasp="A07:2021 Identification and Authentication Failures",
     cwe="CWE-307",
-    attack_ids=("T1110.001",),
-    rule_ids=("WEBLAB-AUTH-001",),
+    attack_ids=("T1110.001", "T1110.003"),
+    rule_ids=("WEBLAB-AUTH-001", "WEBLAB-AUTH-002"),
     severity=Severity.MEDIUM,
 )
 

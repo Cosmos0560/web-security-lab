@@ -438,7 +438,7 @@ triage checklist.
 |---|---|---|---|---|---|
 | sqli | A03 Injection | CWE-89 | T1190 | WEBLAB-SQLI-001 | high |
 | xss | A03 Injection | CWE-79 | T1189, T1059.007 | WEBLAB-XSS-001 (reflected), WEBLAB-XSS-002 (stored) | medium / high |
-| brute_force | A07 Identification and Authentication Failures | CWE-307 | T1110.001 | WEBLAB-AUTH-001 | medium |
+| brute_force | A07 Identification and Authentication Failures | CWE-307 | T1110.001, T1110.003 | WEBLAB-AUTH-001 (failed-login burst), WEBLAB-AUTH-002 (success after a burst) | medium / high |
 | idor | A01 Broken Access Control | CWE-639 | T1190 | WEBLAB-IDOR-001 (owner mismatch), WEBLAB-IDOR-002 (enumeration) | high |
 | path_traversal | A01 Broken Access Control | CWE-22 | T1190, T1083 | WEBLAB-PATH-001 | high |
 | cmdi | A03 Injection | CWE-78 | T1190, T1059.004 | WEBLAB-CMDI-001 | critical |
@@ -526,7 +526,8 @@ class Detector(Protocol):
 - Aggregation detectors sort by time and use sliding windows; when a window crosses its threshold,
   every line in that window is flagged.
   - Brute force: at least 10 `auth.login_failed` events (or 401 responses to `POST /login`) per client
-    IP within 120 s.
+    IP within 120 s (WEBLAB-AUTH-001). A login success from that address, or for an account the burst
+  targeted, within 10 minutes after the threshold was crossed (WEBLAB-AUTH-002, app log).
   - IDOR: an app-log `invoice.read` whose `owner` differs from `user` for a non-admin user
     (WEBLAB-IDOR-001), and at least 20 distinct invoice ids per session within 5 minutes
     (WEBLAB-IDOR-002; the Sigma rule groups by `c-ip` because the access log has no session).
@@ -689,19 +690,31 @@ Exit criteria: both classes complete (a-h); window boundary tests (threshold min
 threshold flagged); throttling proven with the injected clock; the fixed IDOR variant returns 404 and
 logs `access.denied`.
 
-### P5. Command injection, Sigma validation, eval, generated tables (Sonnet)
-Scope: cmdi complete (a-h), with FakeShell record assertions for `;`, `&&`, `|`, `$( )`, backticks and
-newline; the slow conversion test for every rule (Splunk and Lucene, expected refusals listed); the
-Sigma metadata cross-check; the final metrics and OWASP mapping tables generated into README.md and
-`docs/owasp-mapping.md`.
-Exit criteria: all six classes in the table; a negative test shows the drift check fails on a manual
-edit; full gate green.
+### P5. Command injection and the P4 follow-ups (Sonnet)
+Split from P5b by the owner (changelog 2026-11-28).
+Scope: cmdi complete (a-h), with FakeShell record assertions for `;`, `&&`, `||`, `|`, `$( )`,
+backticks and newline; WEBLAB-AUTH-002 (success after a brute-force burst, severity high); ATT&CK
+T1110.003 beside T1110.001 on the AUTH rules; the slowest tests marked `slow` so the fast gate stays
+under 60 s.
+Exit criteria: cmdi meets the dataset minimums with the hard negatives of section 5; the cross-class
+false positive test is green with all six classes; nothing is ever executed; full gate green.
+
+### P5b. Evasion sets, Sigma conversion, final tables (Sonnet)
+Scope: an evasion set for each of the six classes, generated from its "What it can't do" cases
+(`labs/<class>/logs/evasion.*`), with the metrics column "Known-evasion samples flagged /
+known-evasion samples"; the slow conversion test for every rule (Splunk and Lucene, expected
+refusals listed); the final metrics and OWASP mapping tables generated into README.md and
+`docs/owasp-mapping.md`; one unit for hard negatives (log lines) across all classes. The Sigma
+metadata cross-check is already in `repo_check` (registry check).
+Exit criteria: all six classes in both tables; tests pin the evasion misses; a negative test shows
+the drift check fails on a manual edit; full gate green.
 
 ### P6. Documentation and release check (Sonnet)
 Scope: README.md (the warning "educational lab, never use against real systems", CI badge, demo GIF,
 detection table, OWASP table, a "What it can't do" summary, a claim-to-test table), THREAT_MODEL.md,
-CHANGELOG.md, SECURITY.md, the `demo CLASS` CLI command (moved from P2) with in-process tests, demo
-log generation and `examples/demo/expected-detect.txt`, the release
+CHANGELOG.md, SECURITY.md, the `demo CLASS` CLI command (moved from P2) with in-process tests, alert
+grouping in `detect` output (for example one IDOR-001 alert per session and window instead of one per
+read), demo log generation and `examples/demo/expected-detect.txt`, the release
 check (section 6.3), version 1.0.0. The owner records the GIF and re-checks the ATT&CK ids.
 Exit criteria: release check green; `gate.py --full` re-run on Windows and WSL after the last change
 to the README or tests; the owner pushes and tags (Claude never tags).
@@ -921,10 +934,11 @@ issues; it is not a sandbox (THREAT_MODEL.md).
 | P3 | Sonnet 5.5 High | 3-4 h | 10 min |
 | P4 | Opus | about 4 h | 10 min |
 | P5 | Sonnet 5.5 High | 3-4 h | 10 min |
+| P5b | Sonnet 5.5 High | 2-3 h | 10 min |
 | P6 | Sonnet 5.5 High | 3-4 h | 45 min (GIF, ATT&CK re-check, push, tag) |
 | P7 (optional) | Sonnet 5.5 High | about 2 h | 30 min (local Ollama run) |
 
-Total: about 23-28 hours of sessions, 6-7 working days including the owner's reviews.
+Total: about 25-31 hours of sessions, 7-8 working days including the owner's reviews.
 
 ---
 
@@ -1114,9 +1128,9 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
   refuses them ("Backend does not support correlation rules").
 - 2026-11-28, P4 deviations and interpretations (awaiting acceptance):
   1. A throttled login answers 401 with the same page as a wrong password (the plan names no
-     status; 429 would be the usual one). So the D8 base rule and the detector, which count 401,
-     still see every attempt against the fixed app. No `Retry-After` header; `retry_after_s` is in
-     the app log only.
+     status; 429 would be the usual one), because a generic response gives an attacker no
+     throttling oracle (rationale rewritten by the owner's decision at the start of P5). No
+     `Retry-After` header; `retry_after_s` is in the app log only.
   2. WEBLAB-IDOR-002 reads the requests from the access log and groups them by the session of the
      paired app-log line; without the app log, and for anonymous requests, by client address. This
      is how section 2.5 ("per session") and the P4 instruction ("from the access log") are read
@@ -1136,3 +1150,55 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
      so both are held to the detector's ATT&CK tags.
 - 2026-11-28, owner decision on the seven P4 deviations and interpretations: all seven (1 to 7 of
   the "P4 deviations and interpretations" entry) are ACCEPTED. No P4 decision is open.
+- 2026-11-28, owner decisions at the start of P5:
+  1. Phase split (sections 4 and 10). P5 = command injection and the P4 follow-ups (2 to 4 below).
+     P5b = the evasion sets for all six classes (the decision above, moved from P5), the slow Sigma
+     conversion test for every rule, the final metrics and OWASP mapping tables, and one unit for
+     hard negatives (log lines) across all classes. P6 also gets alert grouping in `detect` output
+     (for example one IDOR-001 alert per session and window instead of one per read), together
+     with the `demo` command.
+  2. New rule WEBLAB-AUTH-002 "successful login after a brute-force burst", severity high: a login
+     success from the same client IP, or for an account that was targeted, within 10 minutes after
+     WEBLAB-AUTH-001's threshold was crossed. Python detector (app log). Sigma only if a
+     `temporal_ordered` correlation validates and converts to Splunk with the pinned toolchain
+     (then `repo_check` allows the type); otherwise Python-only, and the README coverage line says
+     so. Attack scenarios where the burst ends in success; hard negatives with a user's own typos
+     and then success, below the threshold.
+  3. ATT&CK T1110.003 (password spraying) beside T1110.001 on the AUTH rules, in the detector
+     registry and in the mapping tables.
+  4. The fast gate stays under 60 s: the slowest tests are marked `slow` (never deleted or
+     weakened), and the measured time is reported.
+  5. The throttled login keeps answering 401 (accepted P4 deviation 1), with the rationale
+     rewritten: a generic response gives an attacker no throttling oracle.
+- 2026-11-28, P5, WEBLAB-AUTH-002 Sigma check: Python-only. pySigma 1.5.1 loads a
+  `temporal_ordered` correlation over the AUTH-001 correlation and a success rule, and the gate's
+  validators report 0 issues, but pySigma-backend-splunk 2.1.0 refuses it ("Correlation type
+  'temporal_ordered' is not supported by backend"), and so does the Lucene backend. `repo_check`
+  keeps allowing only `event_count` and `value_count`.
+- 2026-11-28, P5 deviations and interpretations (awaiting acceptance):
+  1. D12: the fake shell splits a line itself, character by character, and `shlex` tokenizes each
+     command. `shlex` alone cannot: it gives a quoted `";"` and the operator `;` as the same token,
+     drops newlines and does not know `$( )`.
+  2. The fake shell models more than D12 lists: a single `&`, `( )`, `#` comments, backslashes and
+     substitutions inside double quotes. A line no shell could read records nothing; lines over
+     4096 characters and substitutions nested over 8 deep are refused the same way. Variables are
+     not expanded and redirections stay in the argv.
+  3. WEBLAB-AUTH-002 counts its ten minutes from the first failure that made the burst reach the
+     threshold, not from the burst's last failure, so a long campaign that gets in later is missed
+     (stated in the writeup and pinned by a test). "Targeted" means tried by the burst up to the
+     time of the success. One alert per successful login, which references that login's line only;
+     it needs the app log.
+  4. Brute-force data: a fourth campaign (the sign-in comes from a second address) and two benign
+     endings (four typos then a success; the right password after nine failures and a five-minute
+     pause, because on FIXED an immediate one is throttled). On FIXED the fourth campaign's refused
+     sign-in is a single 401 from an address that did no guessing, so AUTH-001 does not flag it;
+     the test that said "every failed attempt" now names that one line.
+  5. Command injection hard negatives: the free-text ones (`AT&T`, `Q&A`, `salt; pepper`,
+     `a|b testing` and four more) go to `/search`, the plain hosts and RFC 5737 addresses to
+     `/ping`. The detector reads query values only, with a list of command names that leaves out
+     common English words.
+  6. The fixed `/ping` refuses `%` before `ipaddress`, which accepts any text as an IPv6 zone id,
+     and refuses a name whose last label is a number.
+  7. Marked `slow`: the drift tests, the two whole-repository tests that the gate's `repo-check`
+     and `ast-check` steps already run, the `gen-logs` write test and the IDOR tests that sign in
+     to the fixed app (that variant only).

@@ -15,8 +15,10 @@ from webseclab.classes.brute_force.detector import (
     SIGMA_BASE_ID,
     SIGMA_RULE_ID,
     SPAN,
+    SUCCESS_WINDOW,
     THRESHOLD,
     BruteForceDetector,
+    LoginAfterBurstDetector,
 )
 from webseclab.classes.brute_force.fixed import GENERIC_MESSAGE, MAX_FAILURES, WINDOW
 from webseclab.classes.scenarios import LAB_PBKDF2_ITERATIONS, Scenario, run
@@ -24,7 +26,7 @@ from webseclab.detect.model import Alert, Severity
 from webseclab.detect.runner import DetectionResult, run_detectors
 from webseclab.lab.seed import USERS
 from webseclab.lab.state import PBKDF2_ITERATIONS, EventProtocolError
-from webseclab.logs.formats import AccessRecord, Event, Level, pairing_mismatches
+from webseclab.logs.formats import AccessRecord, AppRecord, Event, Level, pairing_mismatches
 from webseclab.wsgi.app import LogSink, SteppingClock, ToyApp, Variant, make_app
 from webseclab.wsgi.testclient import TestClient, TestResponse
 
@@ -77,17 +79,20 @@ def test_a_campaign_succeeds_only_on_vulnerable(variant: Variant, campaign: brut
     assert got_in == ([campaign.requests[-1].name] if expected else [])
 
 
-def test_there_are_three_distinct_campaigns() -> None:
+def test_there_are_four_distinct_campaigns() -> None:
     assert [c.name for c in brute.CAMPAIGNS] == [
         "single-account guessing",
         "password spraying from one address",
         "default credentials",
+        "sign-in from a second address",
     ]
-    single, spray, defaults = brute.CAMPAIGNS
-    assert len({s.client_ip for s in brute.ATTACKS}) == 3
+    single, spray, defaults, handover = brute.CAMPAIGNS
+    assert len({s.client_ip for s in brute.ATTACKS}) == 5
     assert len(defaults.requests) == THRESHOLD
     assert len(single.requests) > THRESHOLD
     assert len(spray.requests) > THRESHOLD
+    assert handover.requests[-1].client_ip != handover.requests[0].client_ip
+    assert [c.ends_in_success for c in brute.CAMPAIGNS] == [True, True, False, True]
 
 
 @pytest.mark.parametrize("variant", list(Variant))
@@ -311,10 +316,20 @@ def test_detector_flags_every_failed_attempt_of_every_campaign(variant: Variant)
     _, sink = run(brute.ATTACKS, variant, start=brute.ATTACK_START)
     failed = [n for n, record in enumerate(sink.access, start=1) if record.status == 401]
     alerts = detect(sink).alerts
-    assert flagged(alerts) == failed
+    # On FIXED the sign-in from the second address is refused too: one 401 from an address that
+    # did no guessing, which a per-address count cannot flag. (AUTH-002 has nothing there either:
+    # it did not succeed.)
+    lone = [
+        n
+        for n, scenario in enumerate(brute.ATTACKS, start=1)
+        if scenario.name == "handover-found" and variant is Variant.FIXED
+    ]
+    assert flagged(alerts) == [n for n in failed if n not in lone]
     assert len(alerts) == len(brute.CAMPAIGNS)
     # On FIXED even the correct password is refused once throttled, and still counted.
-    assert len(failed) == len(brute.ATTACKS) - (2 if variant is Variant.VULNERABLE else 0)
+    successes = sum(campaign.ends_in_success for campaign in brute.CAMPAIGNS)
+    got_in = successes if variant is Variant.VULNERABLE else 0
+    assert len(failed) == len(brute.ATTACKS) - got_in
 
 
 @pytest.mark.parametrize("variant", list(Variant))
@@ -326,6 +341,7 @@ def test_detector_stays_quiet_on_benign_traffic(variant: Variant) -> None:
 def test_benign_traffic_holds_the_named_hard_negatives() -> None:
     names = {s.name for s in brute.BENIGN if s.hard_negative}
     assert {"after-two-typos", "forgot-9", "shared-alice", "shared-bob", "monitor-12"} <= names
+    assert {"after-four-typos", "remembered"} <= names
 
 
 def guesses(count: int, variant: Variant = Variant.VULNERABLE) -> LogSink:
@@ -427,8 +443,8 @@ def test_without_the_app_log_there_are_no_user_names() -> None:
 
 def test_alert_names_one_targeted_account_but_not_a_sprayed_list() -> None:
     _, sink = run(brute.ATTACKS, Variant.VULNERABLE, start=brute.ATTACK_START)
-    single, spray, defaults = detect(sink).alerts
-    assert (single.user, spray.user, defaults.user) == ("alice", None, None)
+    single, spray, defaults, handover = detect(sink).alerts
+    assert (single.user, spray.user, defaults.user, handover.user) == ("alice", None, None, "bob")
     assert spray.evidence.startswith("12 failed logins over 55 s; user names: alice, bob, admin")
     assert single.message == "11 failed logins from 203.0.113.50 over 50 s"
     assert (single.rule_id, single.severity) == ("WEBLAB-AUTH-001", Severity.MEDIUM)
@@ -438,7 +454,190 @@ def test_alert_names_one_targeted_account_but_not_a_sprayed_list() -> None:
 def test_detector_metadata() -> None:
     info = BruteForceDetector.info
     assert info.sigma_rule_ids == (SIGMA_RULE_ID, SIGMA_BASE_ID)
-    assert info.attack_ids == ("T1110.001",)
+    assert info.attack_ids == ("T1110.001", "T1110.003")
+    after = LoginAfterBurstDetector.info
+    assert (after.rule_id, after.severity) == ("WEBLAB-AUTH-002", Severity.HIGH)
+    assert (after.class_id, after.attack_ids) == ("brute_force", info.attack_ids)
+    assert after.sigma_rule_ids == ()  # Python only (PLAN.md changelog)
+
+
+# -- WEBLAB-AUTH-002: a success after a burst ---------------------------------------------------
+
+GUESSER = "203.0.113.50"
+OTHER = "203.0.113.60"
+# Ten failures at seconds 0..9, so the threshold is crossed at second 9.
+CROSSED = THRESHOLD - 1
+SUCCESS_SECONDS = int(SUCCESS_WINDOW.total_seconds())
+
+
+def attempt(
+    line: int,
+    second: int,
+    event: Event,
+    *,
+    user: str = "alice",
+    ip: str = GUESSER,
+) -> tuple[tuple[int, AccessRecord], tuple[int, AppRecord]]:
+    """One login as both logs record it."""
+    moment = START + timedelta(seconds=second)
+    ok = event is Event.AUTH_LOGIN_SUCCEEDED
+    status = 200 if ok else 401
+    detail: dict[str, str | int] = {"username": user}
+    if event is Event.AUTH_LOGIN_FAILED:
+        detail["reason"] = "bad_password"
+    if event is Event.AUTH_THROTTLED:
+        detail["retry_after_s"] = 60
+    access = AccessRecord(ip, moment, "POST", "/login", status, 1, None, None, None)
+    app = AppRecord(
+        ts=moment,
+        level=Level.INFO if ok else Level.WARNING,
+        event=event,
+        request_id=f"req-{line:06d}",
+        client_ip=ip,
+        method="POST",
+        target="/login",
+        status=status,
+        user=user if ok else None,
+        session_id="sess-0001" if ok else None,
+        detail=detail,
+    )
+    return (line, access), (line, app)
+
+
+def after_burst(
+    second: int,
+    *,
+    user: str = "alice",
+    ip: str = GUESSER,
+    failures: int = THRESHOLD,
+) -> list[Alert]:
+    """`failures` failed logins for alice from the guesser, then one success."""
+    pairs = [attempt(n + 1, n, Event.AUTH_LOGIN_FAILED) for n in range(failures)]
+    pairs.append(attempt(failures + 1, second, Event.AUTH_LOGIN_SUCCEEDED, user=user, ip=ip))
+    return LoginAfterBurstDetector().detect(
+        [access for access, _ in pairs], [app for _, app in pairs], source_file="synthetic"
+    )
+
+
+def test_a_success_from_the_bursting_address_is_flagged() -> None:
+    (alert,) = after_burst(30, user="bob")
+    assert (alert.rule_id, alert.severity) == ("WEBLAB-AUTH-002", Severity.HIGH)
+    assert (alert.access_lines, alert.app_lines) == ((11,), (11,))
+    assert (alert.user, alert.session_id, alert.src_ip) == ("bob", "sess-0001", GUESSER)
+    assert alert.timestamp == START + timedelta(seconds=30)
+    assert alert.evidence == (
+        f"login of bob succeeded 21 s after 10 failed logins from {GUESSER}; matched by address"
+    )
+    assert alert.message == (
+        f"Successful login from {GUESSER} after a brute-force burst from {GUESSER}"
+    )
+
+
+def test_a_success_for_a_targeted_account_from_another_address_is_flagged() -> None:
+    (alert,) = after_burst(30, user="alice", ip=OTHER)
+    assert alert.src_ip == OTHER
+    assert alert.evidence.endswith(f"from {GUESSER}; matched by account")
+    (both,) = after_burst(30, user="alice")
+    assert both.evidence.endswith("matched by address and account")
+
+
+def test_another_account_from_another_address_is_not_flagged() -> None:
+    assert after_burst(30, user="bob", ip=OTHER) == []
+
+
+@pytest.mark.parametrize("failures", [0, 2, THRESHOLD - 1])
+def test_a_success_below_the_threshold_is_not_flagged(failures: int) -> None:
+    assert after_burst(30, failures=failures) == []
+
+
+def test_the_success_window_is_ten_minutes_from_the_crossing() -> None:
+    assert timedelta(minutes=10) == SUCCESS_WINDOW
+    assert len(after_burst(CROSSED)) == 1  # the same second as the tenth failure
+    assert len(after_burst(CROSSED + SUCCESS_SECONDS)) == 1
+    assert after_burst(CROSSED + SUCCESS_SECONDS + 1) == []
+    assert after_burst(CROSSED - 1) == []  # before the threshold was reached
+
+
+def test_the_window_counts_from_the_crossing_not_from_the_last_failure() -> None:
+    # A documented miss: guessing goes on past the crossing, and the way in comes eleven minutes
+    # after it, though only seconds after the last failure.
+    pairs = [attempt(n + 1, 12 * n, Event.AUTH_LOGIN_FAILED) for n in range(64)]
+    crossed = 12 * CROSSED
+    late = crossed + SUCCESS_SECONDS + 60
+    assert late - 12 * 63 < 60
+    pairs.append(attempt(65, late, Event.AUTH_LOGIN_SUCCEEDED))
+    access = [one for one, _ in pairs]
+    app = [two for _, two in pairs]
+    assert len(BruteForceDetector().detect(access, app, source_file="x")) == 1
+    assert LoginAfterBurstDetector().detect(access, app, source_file="x") == []
+
+
+def test_throttled_attempts_count_toward_the_burst() -> None:
+    pairs = [attempt(n + 1, n, Event.AUTH_THROTTLED) for n in range(THRESHOLD)]
+    pairs.append(attempt(11, 30, Event.AUTH_LOGIN_SUCCEEDED, ip=OTHER))
+    alerts = LoginAfterBurstDetector().detect(
+        [one for one, _ in pairs], [two for _, two in pairs], source_file="x"
+    )
+    assert len(alerts) == 1
+
+
+def test_an_account_first_tried_after_the_success_does_not_tie_it_to_the_burst() -> None:
+    pairs = [attempt(n + 1, n, Event.AUTH_LOGIN_FAILED) for n in range(THRESHOLD)]
+    pairs.append(attempt(11, 10, Event.AUTH_LOGIN_SUCCEEDED, user="bob", ip=OTHER))
+    pairs.append(attempt(12, 11, Event.AUTH_LOGIN_FAILED, user="bob"))
+    alerts = LoginAfterBurstDetector().detect(
+        [one for one, _ in pairs], [two for _, two in pairs], source_file="x"
+    )
+    assert alerts == []
+
+
+def test_one_alert_per_success_and_the_same_address_wins() -> None:
+    # Two bursts tried alice; the success comes from the first one's address.
+    pairs = [attempt(n + 1, n, Event.AUTH_LOGIN_FAILED) for n in range(THRESHOLD)]
+    pairs += [attempt(n + 11, 20 + n, Event.AUTH_LOGIN_FAILED, ip=OTHER) for n in range(THRESHOLD)]
+    pairs.append(attempt(21, 60, Event.AUTH_LOGIN_SUCCEEDED))
+    (alert,) = LoginAfterBurstDetector().detect(
+        [one for one, _ in pairs], [two for _, two in pairs], source_file="x"
+    )
+    assert alert.evidence.endswith(f"from {GUESSER}; matched by address and account")
+
+
+def test_without_the_app_log_there_is_no_success_alert() -> None:
+    pairs = [attempt(n + 1, n, Event.AUTH_LOGIN_FAILED) for n in range(THRESHOLD)]
+    pairs.append(attempt(11, 30, Event.AUTH_LOGIN_SUCCEEDED))
+    access = [one for one, _ in pairs]
+    assert LoginAfterBurstDetector().detect(access, [], source_file="x") == []
+
+
+def test_every_successful_campaign_is_flagged_on_its_last_request() -> None:
+    _, sink = run(brute.ATTACKS, Variant.VULNERABLE, start=brute.ATTACK_START)
+    result = run_detectors(
+        [LoginAfterBurstDetector()], sink.access_text(), sink.app_text(), source_file="x"
+    )
+    names = [brute.ATTACKS[a.access_lines[0] - 1].name for a in result.alerts]
+    assert names == ["guess-found", "spray-found", "handover-found"]
+    assert [a.evidence.split("; matched by ")[1] for a in result.alerts] == [
+        "address and account",
+        "address and account",
+        "account",
+    ]
+
+
+@pytest.mark.parametrize("variant", list(Variant))
+def test_no_success_alert_on_benign_traffic(variant: Variant) -> None:
+    _, sink = run(brute.BENIGN, variant, start=brute.BENIGN_START)
+    result = run_detectors(
+        [LoginAfterBurstDetector()], sink.access_text(), sink.app_text(), source_file="x"
+    )
+    assert result.alerts == ()
+
+
+def test_the_fixed_app_gives_the_guesser_no_success_to_flag() -> None:
+    _, sink = run(brute.ATTACKS, Variant.FIXED, start=brute.ATTACK_START)
+    result = run_detectors(
+        [LoginAfterBurstDetector()], sink.access_text(), sink.app_text(), source_file="x"
+    )
+    assert result.alerts == ()
 
 
 def test_the_scenario_clock_only_moves_forward() -> None:

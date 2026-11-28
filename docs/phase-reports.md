@@ -124,3 +124,23 @@ Graphify: used, `graphify update .` at the start; no query was needed because th
 
 Owner decision: all seven P4 deviations and interpretations accepted (PLAN.md changelog), and the
 commit approved.
+
+Committed after the owner's OK: `ed678d1` (through the gate, fast gate passed, 1567 passed and 10
+deselected, 97.72%; 57.7 s, close to the 60 s target). WSL full gate on `ed678d1` (2026-11-28):
+PASSED, all 11 steps. Linux, Python 3.14.4; 1577 passed; coverage 97.87%; file-set check 141
+walked, 141 listed, 0 differences.
+
+## P5. Command injection and the P4 follow-ups (2026-11-28)
+
+Owner decisions recorded first (PLAN.md changelog, sections 4 and 10): P5 split from P5b, alert
+grouping moved to P6, the throttled-401 rationale rewritten. Sigma check for WEBLAB-AUTH-002:
+`temporal_ordered` validates, the pinned Splunk backend refuses it, so the rule is Python only.
+Fast gate on the final code: 30.8 s (34.9 s in the run before; 57.7 s at the P4 commit), 1802 passed,
+30 deselected, 97.50%.
+
+Built: command injection (`GET /ping?host=`; fake shell and fake executor that execute nothing; fixed: `ipaddress` or strict host name, no shell; WEBLAB-CMDI-001, Sigma rule, writeup; 14 attack / 28 benign requests, 21 hard-negative lines); WEBLAB-AUTH-002, success after a brute-force burst (high, Python only); T1110.003 beside T1110.001 on both AUTH rules; a fourth brute-force campaign and two benign endings (46 attack / 42 benign); 20 more tests marked `slow`.
+Tests added: 255 (1832 total, all in the full gate): command injection 233, brute force 18, dataset minimums and cross-class quietness for cmdi 3, `temporal_ordered` refused by `repo_check` 1.
+Real coverage: 98.02% branch (Windows full gate, all 11 steps passed, 1832 passed).
+Known gaps: datasets were written alongside the detectors, so 14/14 and 46/46 show consistency, not real-world performance; WEBLAB-AUTH-002 misses a success more than ten minutes after the threshold was first crossed, even in a campaign still running; WEBLAB-CMDI-001 misses commands outside its list and disguised names, and flags text such as `eat; sleep; repeat` at critical severity; the cmdi Sigma regular expression is validated but not yet converted (the conversion test is P5b); no OWASP mapping table yet (P5b); WSL full gate and CI have not run on P5.
+Deviations from PLAN.md: seven deviations and interpretations, in the PLAN.md changelog entry "2026-11-28, P5 deviations and interpretations", awaiting acceptance: the fake shell splits lines itself; it models more than D12 lists; the AUTH-002 window and matching rules; the added brute-force data and one narrowed AUTH-001 assertion; where the cmdi hard negatives go and what the detector reads; the `%` and numeric-label refusals; which tests are marked `slow`.
+Graphify: used, `graphify update .` at the start; no query was needed because the plan sections and the file list named every file P5 touched

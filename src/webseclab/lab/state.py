@@ -10,6 +10,7 @@ from datetime import datetime
 from types import MappingProxyType
 
 from webseclab.lab import db, seed, vfs
+from webseclab.lab.fakeshell import FakeExecutor, FakeShell
 from webseclab.lab.sessions import Session, SessionStore
 from webseclab.logs.formats import DETAIL_KEYS, DetailValue, Event, Level
 
@@ -86,13 +87,16 @@ class RequestContext:
 
 
 class AppState:
-    """Everything one app instance owns. Later classes add their parts (shell)."""
+    """Everything one app instance owns."""
 
     def __init__(self, password_iterations: int = PBKDF2_ITERATIONS) -> None:
         self.db: sqlite3.Connection = db.connect()
         self.log = EventLog()
         self.comments: list[Comment] = []
         self.vfs = vfs.VirtualFileSystem(seed.VFS_FILES)
+        # Command injection (D12): both only record what would run.
+        self.shell = FakeShell()
+        self.executor = FakeExecutor()
         self.sessions = SessionStore()
         # Failed logins per ("account", name) and per ("ip", address), for throttling.
         self.login_failures: dict[tuple[str, str], list[datetime]] = {}

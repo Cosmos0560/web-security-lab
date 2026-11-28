@@ -8,13 +8,17 @@ app that runs only in-process. For every class: how the attack shows up in logs,
 (Python detector and Sigma rule), how it is fixed, and how the fix is proven by tests.
 
 This README is a stub; the full README is written in Phase 6. The log formats are defined in
-[docs/log-formats.md](docs/log-formats.md). Classes so far: [SQL injection](labs/sqli/README.md),
+[docs/log-formats.md](docs/log-formats.md). The classes: [SQL injection](labs/sqli/README.md),
 [cross-site scripting](labs/xss/README.md), [brute force](labs/brute_force/README.md),
-[IDOR](labs/idor/README.md) and [path traversal](labs/path_traversal/README.md).
+[IDOR](labs/idor/README.md), [path traversal](labs/path_traversal/README.md) and
+[command injection](labs/cmdi/README.md). Command injection never executes anything: the app calls a
+fake shell that only records what would run.
 
 Stored XSS is detected from the app log only: a comment travels in a POST body that the access log
 does not carry, so no access-log rule can see it. The IDOR owner mismatch (WEBLAB-IDOR-001) is also
-app-log only: the access log does not know who owns an invoice.
+app-log only: the access log does not know who owns an invoice. A successful login after a
+brute-force burst (WEBLAB-AUTH-002) is Python only: the pinned Splunk backend does not support the
+ordered correlation it would need.
 
 ## Detection metrics
 
@@ -27,9 +31,10 @@ Python detectors only, measured on this repository's own synthetic dataset (`lab
 |---|---|---|---|---|---|---|---|
 | sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 |
 | xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 |
-| brute_force | 35 | 33 | 94.3% | 36 | 0 | 0.0% | 0 / 29 |
+| brute_force | 46 | 46 | 100.0% | 42 | 0 | 0.0% | 0 / 35 |
 | idor | 56 | 53 | 94.6% | 58 | 0 | 0.0% | 0 / 45 |
 | path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 |
+| cmdi | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 21 |
 <!-- webseclab:metrics:end -->
 
 License: MIT.

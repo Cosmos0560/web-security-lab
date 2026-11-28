@@ -28,6 +28,7 @@ from scripts.repo_check import (
 from webseclab import artifacts
 from webseclab.classes.brute_force.detector import SIGMA_BASE_ID as AUTH_BASE_ID
 from webseclab.classes.brute_force.detector import SIGMA_RULE_ID as AUTH_RULE_ID
+from webseclab.classes.cmdi.detector import SIGMA_RULE_ID as CMDI_RULE_ID
 from webseclab.classes.idor.detector import SIGMA_BASE_ID as IDOR_BASE_ID
 from webseclab.classes.idor.detector import SIGMA_RULE_ID as IDOR_RULE_ID
 from webseclab.classes.path_traversal.detector import SIGMA_RULE_ID as PATH_RULE_ID
@@ -247,6 +248,8 @@ def correlation(old: str, new: str) -> str:
         (GOOD_CORRELATION + "detection:\n  condition: a\n", "has no `detection`"),
         (GOOD_CORRELATION + "fields:\n  - Origin\n", "`fields` entry `Origin`"),
         (correlation("type: value_count", "type: temporal"), "`type` must be one of"),
+        # Not supported by the pinned Splunk backend (P5), so no rule may use it.
+        (correlation("type: value_count", "type: temporal_ordered"), "`type` must be one of"),
         (correlation("type: value_count", "type: [a]"), "`type` must be one of"),
         (correlation("  type: value_count\n", ""), "is missing `type`"),
         (
@@ -375,10 +378,11 @@ def test_is_this_repository(tmp_path: Path) -> None:
 OTHER_RULES = (
     SigmaMeta("x.yml", XSS_RULE_ID, frozenset({"t1189", "t1059.007"})),
     SigmaMeta("p.yml", PATH_RULE_ID, frozenset({"t1190", "t1083"})),
-    SigmaMeta("a.yml", AUTH_RULE_ID, frozenset({"t1110.001"}), True, (AUTH_BASE_ID,)),
-    SigmaMeta("a.yml", AUTH_BASE_ID, frozenset({"t1110.001"})),
+    SigmaMeta("a.yml", AUTH_RULE_ID, frozenset({"t1110.001", "t1110.003"}), True, (AUTH_BASE_ID,)),
+    SigmaMeta("a.yml", AUTH_BASE_ID, frozenset({"t1110.001", "t1110.003"})),
     SigmaMeta("i.yml", IDOR_RULE_ID, frozenset({"t1190"}), True, (IDOR_BASE_ID,)),
     SigmaMeta("i.yml", IDOR_BASE_ID, frozenset({"t1190"})),
+    SigmaMeta("c.yml", CMDI_RULE_ID, frozenset({"t1190", "t1059.004"})),
 )
 
 
@@ -401,14 +405,15 @@ def test_a_correlation_rule_must_carry_the_detectors_tags() -> None:
 
 
 def test_every_catalog_class_needs_a_folder() -> None:
-    names = ("sqli", "xss", "brute_force", "idor", "path_traversal")
+    names = ("sqli", "xss", "brute_force", "idor", "path_traversal", "cmdi")
     folders = [f"labs/{name}/README.md" for name in names]
     assert check_classes_present(folders) == []
     assert "catalog class has no folder" in messages(check_classes_present([]))
     (finding,) = check_classes_present(folders[:-1])
-    assert finding.path == "labs/path_traversal"
+    assert finding.path == "labs/cmdi"
 
 
+@pytest.mark.slow  # regenerates every dataset several times
 def test_drift_findings_name_the_command(tmp_path: Path) -> None:
     write(tmp_path / "README.md", f"# x\n{BEGIN}\n{END}\n")
     for relative, text in artifacts.generated_files(tmp_path).items():

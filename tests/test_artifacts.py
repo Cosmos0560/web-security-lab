@@ -144,6 +144,7 @@ def write_all(root: Path) -> None:
         path.write_text(text, encoding="utf-8", newline="\n")
 
 
+@pytest.mark.slow  # regenerates every dataset more than once
 def test_no_drift_after_generation(tmp_path: Path) -> None:
     write_all(tmp_path)
     assert artifacts.drift(tmp_path) == []
@@ -159,6 +160,7 @@ def test_no_drift_after_generation(tmp_path: Path) -> None:
         "README.md",
     ],
 )
+@pytest.mark.slow  # regenerates every dataset more than once
 def test_a_manual_edit_is_drift(tmp_path: Path, relative: str) -> None:
     write_all(tmp_path)
     path = tmp_path / relative
@@ -166,6 +168,7 @@ def test_a_manual_edit_is_drift(tmp_path: Path, relative: str) -> None:
     assert artifacts.drift(tmp_path) == [relative]
 
 
+@pytest.mark.slow  # regenerates every dataset more than once
 def test_missing_and_undecodable_files_are_drift(tmp_path: Path) -> None:
     write_all(tmp_path)
     (tmp_path / "labs/sqli/fix.diff").unlink()

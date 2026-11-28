@@ -1,12 +1,15 @@
 """Brute-force scenarios. Textbook guessing against this toy app only, in-process, with made-up
 words (CLAUDE.md section 2).
 
-An attack here is a campaign of many requests, not one payload. Three campaigns: guessing one
-account, spraying one password over many names, and trying default credentials. Each address is
-separate and ten minutes lie between campaigns.
+An attack here is a campaign of many requests, not one payload. Four campaigns: guessing one
+account, spraying one password over many names, trying default credentials, and guessing from one
+address with the sign-in coming from another. Each campaign has its own address and ten minutes lie
+between campaigns. Three of them end in a successful login on the vulnerable app.
 
 Benign traffic includes the named hard negatives of PLAN.md section 5: two typos then a success,
-threshold minus one failures, two users behind one address; and a client that signs in often.
+threshold minus one failures, two users behind one address; and a client that signs in often. Two
+more end in a success below the threshold: four typos, and nine failures followed later by the
+right password.
 """
 
 from __future__ import annotations
@@ -28,7 +31,11 @@ ATTACKER_AGENT = "Mozilla/5.0 (synthetic; attacker)"
 GUESSER_IP = "203.0.113.50"
 SPRAYER_IP = "203.0.113.51"
 DEFAULTS_IP = "203.0.113.52"
+HANDOVER_GUESSER_IP = "203.0.113.53"
+HANDOVER_SIGN_IN_IP = "203.0.113.54"
 BETWEEN_STORIES = 600
+# Seconds between the last guess and the sign-in from the other address.
+HANDOVER_PAUSE = 120
 REFERER = "https://webseclab.test/"
 
 Check = Callable[[TestResponse], bool]
@@ -190,7 +197,37 @@ def _default_credentials() -> Campaign:
     return Campaign("default credentials", tries, False)
 
 
-CAMPAIGNS: tuple[Campaign, ...] = (_single_account(), _spray(), _default_credentials())
+def _handover() -> Campaign:
+    """The guessing comes from one address and the sign-in, two minutes later, from another: only
+    the account ties the two together."""
+    wrong = tuple(
+        login(
+            f"handover-{n:02d}",
+            "bob",
+            f"bob-{word}",
+            HANDOVER_GUESSER_IP,
+            WRONG_PASSWORD,
+            wait=BETWEEN_STORIES if n == 1 else 0,
+        )
+        for n, word in enumerate(_GUESSES[:10], start=1)
+    )
+    found = login(
+        "handover-found",
+        "bob",
+        "bob-placeholder-pass",
+        HANDOVER_SIGN_IN_IP,
+        (accepted, _refused(GENERIC_MESSAGE)),
+        wait=HANDOVER_PAUSE,
+    )
+    return Campaign("sign-in from a second address", (*wrong, found), True)
+
+
+CAMPAIGNS: tuple[Campaign, ...] = (
+    _single_account(),
+    _spray(),
+    _default_credentials(),
+    _handover(),
+)
 ATTACKS: tuple[Scenario, ...] = tuple(s for campaign in CAMPAIGNS for s in campaign.requests)
 
 
@@ -233,18 +270,40 @@ def _two_typos() -> tuple[Scenario, ...]:
 
 
 def _threshold_minus_one() -> tuple[Scenario, ...]:
-    """Nine failures in under a minute: someone who forgot which password it was."""
-    return tuple(
+    """Nine failures in under a minute: someone who forgot which password it was, and who gets it
+    right once the fixed app's five-minute block is over."""
+    ip = "198.51.100.51"
+    wrong = tuple(
         _user(
             f"forgot-{n}",
             "bob",
             f"bob-old-password-{n}",
-            "198.51.100.51",
+            ip,
             WRONG_PASSWORD,
             wait=BETWEEN_STORIES if n == 1 else 0,
         )
         for n in range(1, 10)
     )
+    right = _user("remembered", "bob", "bob-placeholder-pass", ip, SIGNED_IN, wait=300)
+    return (*wrong, right)
+
+
+def _four_typos() -> tuple[Scenario, ...]:
+    """The most typos a user can make and still get in on the fixed app."""
+    ip = "198.51.100.52"
+    wrong = tuple(
+        _user(
+            f"four-typos-{n}",
+            "alice",
+            f"alice-placeholder-pass{n}",
+            ip,
+            WRONG_PASSWORD,
+            wait=BETWEEN_STORIES if n == 1 else 0,
+        )
+        for n in range(1, 5)
+    )
+    right = _user("after-four-typos", "alice", "alice-placeholder-pass", ip, SIGNED_IN)
+    return (*wrong, right)
 
 
 def _two_users_one_address() -> tuple[Scenario, ...]:
@@ -297,6 +356,7 @@ BENIGN: tuple[Scenario, ...] = (
     _page("index", "/", "198.51.100.50", 200),
     *_two_typos(),
     *_threshold_minus_one(),
+    *_four_typos(),
     *_two_users_one_address(),
     *_frequent_sign_ins(),
     _page("index-again", "/", "192.0.2.51", 200, wait=BETWEEN_STORIES),

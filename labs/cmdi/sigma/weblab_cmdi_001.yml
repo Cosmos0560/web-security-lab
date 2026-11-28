@@ -1,0 +1,37 @@
+title: Command injection indicators in the query string
+id: 7a2e9c40-5b18-4f63-8d07-c3a1e6b49f52
+status: experimental
+description: >-
+  WEBLAB-CMDI-001. Flags requests whose query string carries shell syntax (a separator, a pipe, an
+  encoded ampersand or newline, or the start of a command substitution) followed by the name of a
+  command a first probe typically asks for. Matches the raw and single-encoded spellings only; the
+  Python detector decodes up to two rounds of percent-encoding. Written for the web-security-lab
+  toy app.
+references:
+  - https://owasp.org/Top10/A03_2021-Injection/
+  - https://cwe.mitre.org/data/definitions/78.html
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1059/004/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.initial-access
+  - attack.execution
+  - attack.t1190
+  - attack.t1059.004
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-query|re|i: '(;|%3b|\||%7c|%26|%0a|%0d|`|%60|(\$|%24)(\(|%28))(\+|%20)*((/|%2f)(usr(/|%2f))?s?bin(/|%2f))?(bash|cat|curl|echo|env|hostname|id|ifconfig|ls|nc|ncat|netstat|ping|printenv|pwd|sh|sleep|uname|uptime|wget|whoami)($|&|\+|%20|;|%3b|\||%7c|%26|\)|%29|`|%60|%0a|%0d|%22|%27)'
+  condition: selection
+fields:
+  - c-ip
+  - cs-method
+  - cs-uri-stem
+  - cs-uri-query
+  - sc-status
+falsepositives:
+  - Free text in which a listed word follows a semicolon, for example a list of verbs
+  - Security scanners run by the site owner
+level: critical

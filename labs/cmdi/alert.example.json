@@ -1,0 +1,23 @@
+{
+  "rule_id": "WEBLAB-CMDI-001",
+  "rule_name": "Command injection indicator in the query string",
+  "class_id": "cmdi",
+  "severity": "critical",
+  "timestamp": "2026-11-01T14:30:00+00:00",
+  "src_ip": "203.0.113.60",
+  "user": null,
+  "session_id": null,
+  "method": "GET",
+  "target": "/ping?host=192.0.2.10;id",
+  "user_agent": "Mozilla/5.0 (synthetic; attacker)",
+  "http_status": 200,
+  "source_file": "labs/cmdi/logs/attack.access.log",
+  "access_lines": [
+    1
+  ],
+  "app_lines": [
+    1
+  ],
+  "evidence": "192.0.2.10;id",
+  "message": "Command injection indicator (command separator) in the query string"
+}

@@ -176,7 +176,7 @@ def test_app_index_pairs_identical_requests_in_order() -> None:
 
 
 def test_registry() -> None:
-    assert class_ids() == ("sqli", "xss", "brute_force", "idor", "path_traversal")
+    assert class_ids() == ("sqli", "xss", "brute_force", "idor", "path_traversal", "cmdi")
     assert [d.info.rule_id for d in detectors_for(["xss"])] == [
         "WEBLAB-XSS-001",
         "WEBLAB-XSS-002",

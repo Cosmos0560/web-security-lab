@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from webseclab.classes.brute_force.detector import BruteForceDetector
+from webseclab.classes.brute_force.detector import BruteForceDetector, LoginAfterBurstDetector
+from webseclab.classes.cmdi.detector import CmdiDetector
 from webseclab.classes.idor.detector import IdorEnumerationDetector, IdorOwnerDetector
 from webseclab.classes.path_traversal.detector import PathTraversalDetector
 from webseclab.classes.sqli.detector import SqliDetector
@@ -16,9 +17,11 @@ DETECTORS: tuple[Detector, ...] = (
     XssReflectedDetector(),
     XssStoredDetector(),
     BruteForceDetector(),
+    LoginAfterBurstDetector(),
     IdorOwnerDetector(),
     IdorEnumerationDetector(),
     PathTraversalDetector(),
+    CmdiDetector(),
 )
 
 

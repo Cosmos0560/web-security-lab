@@ -42,6 +42,11 @@ PASSWORDS = {user.username: user.password for user in USERS}
 DETECTORS: list[Detector] = [IdorOwnerDetector(), IdorEnumerationDetector()]
 
 
+# Tests that sign in to an app with the default settings: on FIXED that is the real PBKDF2 work
+# factor, about a second a test, so the fast gate runs only the vulnerable half.
+SLOW_WHEN_FIXED = [Variant.VULNERABLE, pytest.param(Variant.FIXED, marks=pytest.mark.slow)]
+
+
 def signed_in(app: ToyApp, username: str) -> TestClient:
     client = TestClient(app)
     response = client.post(
@@ -88,6 +93,7 @@ def test_benign_traffic_works_on_both_variants(variant: Variant) -> None:
         assert check(result.response), (result.scenario.name, result.response.text)
 
 
+@pytest.mark.slow  # the fixed login runs the real password work factor
 def test_fixed_answers_a_foreign_id_like_a_missing_one_and_logs_it() -> None:
     app = make_app(Variant.FIXED)
     client = signed_in(app, "bob")
@@ -116,7 +122,7 @@ def test_vulnerable_serves_a_foreign_invoice_and_logs_its_owner() -> None:
     app.close()
 
 
-@pytest.mark.parametrize("variant", list(Variant))
+@pytest.mark.parametrize("variant", SLOW_WHEN_FIXED)
 def test_the_administrator_reads_any_invoice(variant: Variant) -> None:
     app = make_app(variant)
     client = signed_in(app, "admin")
@@ -142,7 +148,7 @@ def test_signed_out_requests_are_refused(
     app.close()
 
 
-@pytest.mark.parametrize("variant", list(Variant))
+@pytest.mark.parametrize("variant", SLOW_WHEN_FIXED)
 @pytest.mark.parametrize(
     ("query", "page", "first", "count"),
     [

@@ -6,11 +6,13 @@ description: >-
   this rule exists for the correlation below and is not an alert on its own.
 references:
   - https://attack.mitre.org/techniques/T1110/001/
+  - https://attack.mitre.org/techniques/T1110/003/
 author: web-security-lab
 date: 2026-11-28
 tags:
   - attack.credential-access
   - attack.t1110.001
+  - attack.t1110.003
 logsource:
   category: webserver
 detection:
@@ -35,11 +37,13 @@ references:
   - https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/
   - https://cwe.mitre.org/data/definitions/307.html
   - https://attack.mitre.org/techniques/T1110/001/
+  - https://attack.mitre.org/techniques/T1110/003/
 author: web-security-lab
 date: 2026-11-28
 tags:
   - attack.credential-access
   - attack.t1110.001
+  - attack.t1110.003
 correlation:
   type: event_count
   rules:
