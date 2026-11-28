@@ -1,0 +1,23 @@
+{
+  "rule_id": "WEBLAB-SQLI-001",
+  "rule_name": "SQL injection indicator in the query string",
+  "class_id": "sqli",
+  "severity": "high",
+  "timestamp": "2026-11-01T09:30:00+00:00",
+  "src_ip": "203.0.113.7",
+  "user": null,
+  "session_id": null,
+  "method": "GET",
+  "target": "/search?q=%27+OR+1%3D1--",
+  "user_agent": "Mozilla/5.0 (synthetic; attacker)",
+  "http_status": 200,
+  "source_file": "labs/sqli/logs/attack.access.log",
+  "access_lines": [
+    1
+  ],
+  "app_lines": [
+    1
+  ],
+  "evidence": "' OR 1=1",
+  "message": "SQL injection indicator (tautology) in the query string"
+}

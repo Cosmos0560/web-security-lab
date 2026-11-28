@@ -61,7 +61,13 @@ def test_tool_commands() -> None:
     by_name = {step.name: step for step in build_steps("py", full=False)}
     assert by_name["ast-check"].argv == ("py", "scripts/ast_check.py", "src", "tests")
     assert by_name["repo-check"].argv == ("py", "scripts/repo_check.py")
-    assert by_name["sigma check"].argv[-3:] == ("--fail-on-error", "--fail-on-issues", "labs")
+    assert by_name["sigma check"].argv[-5:] == (
+        "--fail-on-error",
+        "--fail-on-issues",
+        "--validation-config",
+        "sigma-validation.yml",
+        "labs",
+    )
     assert by_name["mypy --platform win32"].argv[-2:] == ("--platform", "win32")
     assert by_name["hook self-test"].internal == gate.HOOK_SELF_TEST
 

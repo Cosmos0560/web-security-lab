@@ -34,6 +34,8 @@ from typing import IO, TextIO, cast
 ROOT = Path(__file__).resolve().parent.parent
 COVERAGE_FLOOR = 90
 SIGMA_RULES = "labs"
+# R3 (PLAN.md D10): all validators except the two that download ATT&CK / D3FEND data on first use.
+SIGMA_VALIDATION_CONFIG = "sigma-validation.yml"
 LAUNCHER = "scripts/hooks/run_guard.sh"
 HOOK_SELF_TEST = "hook-self-test"
 FILE_SET_CHECK = "file-set-check"
@@ -123,6 +125,8 @@ def build_steps(python: str, *, full: bool) -> list[Step]:
                 "check",
                 "--fail-on-error",
                 "--fail-on-issues",
+                "--validation-config",
+                SIGMA_VALIDATION_CONFIG,
                 SIGMA_RULES,
             ),
         ),

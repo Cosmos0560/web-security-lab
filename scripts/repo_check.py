@@ -1,10 +1,12 @@
 #!/usr/bin/env python
 """Content invariants (CLAUDE.md section 6, PLAN.md D20, D21 and section 6.1 step 6).
 
-Phase 1 subset: emails, secrets, key and `.env` files, Windows profile paths, forbidden characters
-and line endings, IP ranges, domains, placeholders, the training-platform denylist, the README
-warning, zero runtime dependencies, exact dev pins, and versions in the docs. The per-class
-structure, id formats, Sigma metadata and drift checks arrive with the classes (P2 onwards).
+Checks: emails, secrets, key and `.env` files, Windows profile paths, forbidden characters and line
+endings, IP ranges, domains, placeholders, the training-platform denylist, the README warning, zero
+runtime dependencies, exact dev pins, versions in the docs; per class folder under `labs/`: the
+required files, the README section order (a-h), OWASP / CWE / ATT&CK id formats, Sigma metadata;
+and, when the root is this repository (it has `src/webseclab/`): every catalog class has its folder,
+the detector registry matches the Sigma rules, and the generated files do not drift.
 
 Files checked: every file under the root that `.gitignore` does not ignore, which is the set of
 tracked plus untracked-but-not-ignored files. The tree is walked directly instead of asking git, so
@@ -26,6 +28,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import TextIO
+
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 EXIT_CLEAN = 0
@@ -107,6 +111,79 @@ ANGLE_TOKEN = re.compile(r"<([^<>\n]{1,80})>")
 PLACEHOLDER_START = re.compile(r"(?i)(?:placeholder|insert|your|fill)")
 PLAIN_WORDS = re.compile(r"[A-Za-z][A-Za-z0-9 _-]*")
 VERSION_PIN = re.compile(r"(?<![\w.-])([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][A-Za-z0-9.]*)")
+
+# -- per-class constants (PLAN.md sections 2.3, 6.1 step 6; D7) ---------------------------------
+CLASS_SECTIONS = (
+    "Overview and OWASP mapping",
+    "Log samples",
+    "Detection",
+    "Vulnerable and fixed code",
+    "Tests",
+    "MITRE ATT&CK mapping",
+    "What it can't do",
+    "SOC triage checklist",
+)
+CLASS_REQUIRED_FILES = (
+    "README.md",
+    "fix.diff",
+    "alert.example.json",
+    "logs/attack.access.log",
+    "logs/attack.app.jsonl",
+    "logs/benign.access.log",
+    "logs/benign.app.jsonl",
+)
+COVERAGE_LINE = "Python detector vs Sigma rule:"
+WEBSERVER_FIELDS = frozenset(
+    {
+        "c-ip",
+        "cs-method",
+        "cs-uri-stem",
+        "cs-uri-query",
+        "sc-status",
+        "cs-user-agent",
+        "cs-referer",
+        "cs-username",
+        "sc-bytes",
+    }
+)
+ATTACK_TACTICS = frozenset(
+    {
+        "reconnaissance",
+        "resource-development",
+        "initial-access",
+        "execution",
+        "persistence",
+        "privilege-escalation",
+        "defense-evasion",
+        "credential-access",
+        "discovery",
+        "lateral-movement",
+        "collection",
+        "command-and-control",
+        "exfiltration",
+        "impact",
+    }
+)
+SIGMA_REQUIRED_KEYS = (
+    "title",
+    "id",
+    "status",
+    "description",
+    "author",
+    "date",
+    "tags",
+    "logsource",
+    "detection",
+    "level",
+)
+SIGMA_LEVELS = frozenset({"informational", "low", "medium", "high", "critical"})
+UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+ATTACK_TECHNIQUE_TAG = re.compile(r"attack\.(t[0-9]{4}(?:\.[0-9]{3})?)")
+OWASP_ID = re.compile(r"\bA([0-9]{1,3}):([0-9]{2,4})\b")
+CWE_ID = re.compile(r"\bCWE-([^\s,.;:)\]|`'\"]*)")
+ATTACK_ID = re.compile(r"\bT[0-9]+(?:\.[0-9]+)?\b")
+ATTACK_ID_VALID = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?")
+FENCE = re.compile(r"^(```|~~~)")
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -358,6 +435,272 @@ def check_doc_versions(path: str, text: str, pins: dict[str, str]) -> list[Findi
     return findings
 
 
+# -- per-class checks ---------------------------------------------------------------------------
+
+
+def class_dirs(files: Iterable[str]) -> list[str]:
+    """`labs/<class>` folders that contain at least one checked file."""
+    found = {
+        "/".join(PurePosixPath(f).parts[:2])
+        for f in files
+        if len(PurePosixPath(f).parts) >= 3 and PurePosixPath(f).parts[0] == "labs"
+    }
+    return sorted(found)
+
+
+def level2_headings(text: str) -> list[tuple[int, str]]:
+    """(line, heading text) of every `## ` heading outside fenced code blocks."""
+    headings: list[tuple[int, str]] = []
+    fenced = False
+    for number, line in enumerate(text.split("\n"), start=1):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        if not fenced and line.startswith("## "):
+            headings.append((number, line[3:].strip()))
+    return headings
+
+
+def check_id_formats(path: str, text: str) -> list[Finding]:
+    """OWASP 2021 ids (`A01:2021`..`A10:2021`), CWE ids and ATT&CK technique ids."""
+    findings: list[Finding] = []
+    for match in OWASP_ID.finditer(text):
+        number, year = int(match.group(1)), match.group(2)
+        if not (1 <= number <= 10 and len(match.group(1)) == 2 and year == "2021"):
+            findings.append(
+                Finding(
+                    path, _line_of(text, match.start()), "id-format", f"OWASP `{match.group()}`"
+                )
+            )
+    for match in CWE_ID.finditer(text):
+        if not re.fullmatch(r"[1-9][0-9]{0,4}", match.group(1)):
+            findings.append(
+                Finding(path, _line_of(text, match.start()), "id-format", f"CWE `{match.group()}`")
+            )
+    for match in ATTACK_ID.finditer(text):
+        if not ATTACK_ID_VALID.fullmatch(match.group()):
+            findings.append(
+                Finding(
+                    path, _line_of(text, match.start()), "id-format", f"ATT&CK `{match.group()}`"
+                )
+            )
+    return findings
+
+
+def check_class_readme(path: str, text: str) -> list[Finding]:
+    findings: list[Finding] = []
+    if not text.startswith("# "):
+        findings.append(Finding(path, 1, "class-readme", "must start with a level-1 title"))
+    headings = level2_headings(text)
+    names = tuple(name for _, name in headings)
+    if names != CLASS_SECTIONS:
+        line = headings[0][0] if headings else 0
+        findings.append(
+            Finding(
+                path,
+                line,
+                "class-readme",
+                f"level-2 sections must be exactly {list(CLASS_SECTIONS)}, found {list(names)}",
+            )
+        )
+    if COVERAGE_LINE not in text:
+        findings.append(Finding(path, 0, "class-readme", f"missing the `{COVERAGE_LINE}` line"))
+    findings.extend(check_id_formats(path, text))
+    return findings
+
+
+def _detection_fields(node: object) -> Iterator[str]:
+    """Field names (modifiers stripped) used in a Sigma detection section."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "condition":
+                continue
+            yield from _search_identifier_fields(value)
+
+
+def _search_identifier_fields(node: object) -> Iterator[str]:
+    if isinstance(node, dict):
+        for key in node:
+            yield str(key).split("|", 1)[0]
+    elif isinstance(node, list):
+        for item in node:
+            if isinstance(item, dict):
+                yield from _search_identifier_fields(item)
+
+
+@dataclass(frozen=True, slots=True)
+class SigmaMeta:
+    path: str
+    rule_id: str
+    techniques: frozenset[str]
+
+
+def check_sigma_rule(path: str, text: str) -> tuple[list[Finding], SigmaMeta | None]:
+    """Metadata invariants of one Sigma rule (PLAN.md section 6.1 step 6, D7)."""
+    try:
+        rule = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        return [Finding(path, 0, "sigma-meta", f"invalid YAML: {error}")], None
+    if not isinstance(rule, dict):
+        return [Finding(path, 0, "sigma-meta", "a rule is a YAML mapping")], None
+    findings: list[Finding] = []
+
+    def add(message: str) -> None:
+        findings.append(Finding(path, 0, "sigma-meta", message))
+
+    for key in SIGMA_REQUIRED_KEYS:
+        if key not in rule:
+            add(f"missing `{key}`")
+    rule_id = str(rule.get("id", ""))
+    if not UUID_TEXT.fullmatch(rule_id):
+        add(f"`id` must be a lowercase UUID, found {rule_id!r}")
+    logsource = rule.get("logsource")
+    if not isinstance(logsource, dict) or logsource.get("category") != "webserver":
+        add("`logsource` must be `category: webserver`")
+    elif set(logsource) != {"category"}:
+        add("`logsource` has only `category` (no product or service)")
+    for field_name in _detection_fields(rule.get("detection")):
+        if field_name not in WEBSERVER_FIELDS:
+            add(f"field `{field_name}` is not in the webserver taxonomy (D7)")
+    for field_name in rule.get("fields", []) or []:
+        if field_name not in WEBSERVER_FIELDS:
+            add(f"`fields` entry `{field_name}` is not in the webserver taxonomy (D7)")
+    author = rule.get("author")
+    if not isinstance(author, str) or not author.strip() or EMAIL.search(author):
+        add("`author` must be a name without an email address")
+    if rule.get("level") not in SIGMA_LEVELS:
+        add(f"`level` must be one of {sorted(SIGMA_LEVELS)}")
+    techniques: set[str] = set()
+    tags = rule.get("tags")
+    for tag in tags if isinstance(tags, list) else []:
+        tag_text = str(tag)
+        technique = ATTACK_TECHNIQUE_TAG.fullmatch(tag_text)
+        if technique is not None:
+            techniques.add(technique.group(1))
+        elif tag_text.startswith("attack.") and tag_text[7:] not in ATTACK_TACTICS:
+            add(f"ATT&CK tag `{tag_text}` is neither a technique id nor a tactic name")
+    if not techniques:
+        add("needs at least one `attack.tNNNN` technique tag")
+    return findings, SigmaMeta(path, rule_id, frozenset(techniques))
+
+
+def check_class_folders(root: Path, files: Sequence[str]) -> tuple[list[Finding], list[SigmaMeta]]:
+    findings: list[Finding] = []
+    rules: list[SigmaMeta] = []
+    present = set(files)
+    for folder in class_dirs(files):
+        for required in CLASS_REQUIRED_FILES:
+            if f"{folder}/{required}" not in present:
+                findings.append(Finding(folder, 0, "class-structure", f"missing `{required}`"))
+        sigma_files = sorted(
+            f for f in files if f.startswith(f"{folder}/sigma/") and f.endswith(".yml")
+        )
+        if not sigma_files:
+            findings.append(Finding(folder, 0, "class-structure", "missing `sigma/*.yml`"))
+        readme = root / folder / "README.md"
+        if f"{folder}/README.md" in present:
+            findings.extend(check_class_readme(f"{folder}/README.md", readme.read_text("utf-8")))
+        for sigma_file in sigma_files:
+            sigma_findings, meta = check_sigma_rule(
+                sigma_file, (root / sigma_file).read_text("utf-8")
+            )
+            findings.extend(sigma_findings)
+            if meta is not None:
+                rules.append(meta)
+    seen: dict[str, str] = {}
+    for meta in rules:
+        if meta.rule_id in seen:
+            findings.append(
+                Finding(meta.path, 0, "sigma-meta", f"duplicate id, also in {seen[meta.rule_id]}")
+            )
+        seen.setdefault(meta.rule_id, meta.path)
+    return findings, rules
+
+
+# -- checks that need this repository's package -------------------------------------------------
+
+
+def is_this_repository(root: Path) -> bool:
+    return (root / "src" / "webseclab" / "__init__.py").is_file()
+
+
+def check_registry(rules: Sequence[SigmaMeta]) -> list[Finding]:
+    """Each detector's Sigma rule ids exist, with the detector's ATT&CK techniques as tags; each
+    catalog class has its folder (section 2.5)."""
+    from webseclab.detect.registry import DETECTORS
+
+    by_id = {meta.rule_id: meta for meta in rules}
+    findings: list[Finding] = []
+    for detector in DETECTORS:
+        info = detector.info
+        expected = frozenset(attack_id.lower() for attack_id in info.attack_ids)
+        for sigma_id in info.sigma_rule_ids:
+            meta = by_id.get(sigma_id)
+            if meta is None:
+                findings.append(
+                    Finding(
+                        f"labs/{info.class_id}",
+                        0,
+                        "registry",
+                        f"{info.rule_id}: Sigma rule {sigma_id} not found",
+                    )
+                )
+            elif meta.techniques != expected:
+                findings.append(
+                    Finding(
+                        meta.path,
+                        0,
+                        "registry",
+                        f"ATT&CK tags {sorted(meta.techniques)} differ from {info.rule_id}'s "
+                        f"{sorted(expected)}",
+                    )
+                )
+    return findings
+
+
+def check_classes_present(files: Sequence[str]) -> list[Finding]:
+    from webseclab.classes.catalog import CLASSES
+
+    folders = set(class_dirs(files))
+    return [
+        Finding(f"labs/{entry.info.class_id}", 0, "class-structure", "catalog class has no folder")
+        for entry in CLASSES
+        if f"labs/{entry.info.class_id}" not in folders
+    ]
+
+
+DRIFT_COMMANDS = {
+    "gen-logs": "webseclab gen-logs",
+    "diff": "webseclab diff",
+    "eval": "webseclab eval --write-readme",
+}
+
+
+def check_drift(root: Path) -> list[Finding]:
+    """Content invariant 11 (CLAUDE.md section 6): every generated file equals a fresh in-memory
+    regeneration."""
+    from webseclab import artifacts
+    from webseclab.metrics.tables import MarkerError
+
+    findings: list[Finding] = []
+    for group in artifacts.Group:
+        try:
+            drifted = artifacts.drift(root, [group])
+        except MarkerError as error:
+            findings.append(Finding(artifacts.README, 0, "drift", str(error)))
+            continue
+        for path in drifted:
+            findings.append(
+                Finding(
+                    path,
+                    0,
+                    "drift",
+                    f"differs from a fresh regeneration; run `{DRIFT_COMMANDS[group.value]}`",
+                )
+            )
+    return findings
+
+
 # -- driver -------------------------------------------------------------------------------------
 
 
@@ -399,6 +742,12 @@ def check_repository(root: Path) -> tuple[int, list[Finding]]:
         findings.extend(check_text(relative, text))
         if relative.endswith(".md"):
             findings.extend(check_doc_versions(relative, text, pins))
+    class_findings, rules = check_class_folders(root, files)
+    findings.extend(class_findings)
+    if is_this_repository(root):
+        findings.extend(check_classes_present(files))
+        findings.extend(check_registry(rules))
+        findings.extend(check_drift(root))
     return len(files), sorted(set(findings))
 
 

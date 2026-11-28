@@ -102,6 +102,9 @@ TOY_APP_BANNED_MODULES = frozenset(
     }
 )
 TOY_APP_BANNED_BUILTIN_CALLS = frozenset({"open"})
+# P2 sqlite hardening (owner-accepted, PLAN.md changelog 2026-11-28): an injected payload must not
+# gain stacked statements through executescript.
+TOY_APP_BANNED_ATTRIBUTES = frozenset({"executescript"})
 PATH_MODULES = ("posixpath", "ntpath", "os.path")
 PATH_FILESYSTEM_FUNCTIONS = frozenset(
     {
@@ -237,6 +240,9 @@ class _Checker(ast.NodeVisitor):
         name = self.resolve(node)
         if name is not None:
             self._check_name(node, name)
+        if self.toy_app and node.attr in TOY_APP_BANNED_ATTRIBUTES:
+            # Any receiver: the connection's type is not known statically.
+            self._report(node, f"`.{node.attr}` in the toy app (runs several statements at once)")
         self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name) -> None:
@@ -255,6 +261,16 @@ class _Checker(ast.NodeVisitor):
                 target = self.resolve(node.args[0])
                 if target in REFLECTION_GUARDED_MODULES:
                     self._report(node, f"`{func.id}` on the `{target}` module")
+                else:
+                    for arg in node.args[1:2]:
+                        if (
+                            self.toy_app
+                            and isinstance(arg, ast.Constant)
+                            and arg.value in TOY_APP_BANNED_ATTRIBUTES
+                        ):
+                            self._report(
+                                node, f"`{func.id}` reaching `.{arg.value}` in the toy app"
+                            )
         if self.resolve(func) == SQLITE_CONNECT and not _memory_connect(node):
             self._report(node, 'sqlite3.connect only with the literal ":memory:"')
         self.generic_visit(node)

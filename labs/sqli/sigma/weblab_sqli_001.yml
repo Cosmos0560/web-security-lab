@@ -1,0 +1,52 @@
+title: SQL injection indicators in the search query string
+id: 12de50b6-ea3b-4001-8f23-f972500a833e
+status: experimental
+description: >-
+  WEBLAB-SQLI-001. Flags requests whose query string carries textbook SQL injection indicators:
+  a closing quote followed by a boolean tautology or a comment, a UNION SELECT, or a stacked
+  statement after a quote. Written for the web-security-lab toy app; the Python detector decodes
+  up to two rounds of percent-encoding, while this rule matches the common raw and single-encoded
+  spellings only.
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  selection_tautology:
+    cs-uri-query|contains:
+      - "'+or+'"
+      - "'+or+1=1"
+      - "%27+or+%27"
+      - "%27+or+1%3d1"
+      - "%27%20or%20%27"
+      - "%27%20or%201%3d1"
+  selection_union:
+    cs-uri-query|contains:
+      - "union+select"
+      - "union+all+select"
+      - "union%20select"
+      - "union%20all%20select"
+  selection_comment:
+    cs-uri-query|contains:
+      - "'--"
+      - "%27--"
+      - "%27%23"
+      - "%27%2f%2a"
+  selection_stacked:
+    cs-uri-query|contains:
+      - "%27%3b"
+      - "';"
+  condition: 1 of selection_*
+fields:
+  - c-ip
+  - cs-method
+  - cs-uri-stem
+  - cs-uri-query
+  - sc-status
+falsepositives:
+  - Search terms that contain an apostrophe followed by a double hyphen or a semicolon
+  - Security scanners run by the site owner
+level: high

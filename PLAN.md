@@ -106,7 +106,8 @@ and the hook refuses it in local commands.
 Rejected: locking transitive dependencies up front (maintenance with no observed failure).
 
 ### D10. Sigma validation scope
-Gate step: `python -m sigma.cli.main check --fail-on-error --fail-on-issues labs`.
+Gate step: `python -m sigma.cli.main check --fail-on-error --fail-on-issues --validation-config
+sigma-validation.yml labs` (the config is the R3 fallback, taken in P2; changelog 2026-11-28).
 Slow test: every rule loads with pySigma and converts in memory with `SplunkBackend` and
 `LuceneBackend` (no pipeline); expected refusals are listed per rule in the test. Conversions are not
 committed.
@@ -668,7 +669,7 @@ access-log middleware, app-log events, Alert model, Detector protocol, decode he
 `detect`, `gen-logs`, `diff`, `eval` (machinery and the first README table rows); class
 README template and the structure check; SQLi complete (a-h), its Sigma rule passing `sigma check`;
 answer risk R3 (does `sigma check` need network?).
-Also (awaiting acceptance, changelog 2026-11-28): the sqlite connection gets `conn.set_authorizer`
+Also (accepted by the owner, changelog 2026-11-28): the sqlite connection gets `conn.set_authorizer`
 that denies ATTACH and DETACH; tests prove that ATTACH and VACUUM INTO are refused and that no file
 appears; the AST check bans `executescript` in the toy app packages.
 Exit criteria: the SQLi payload succeeds on VULNERABLE and fails on FIXED; the detector flags every
@@ -784,7 +785,8 @@ load a normalized Alert JSON array from a file). Dropping P7 leaves v1.0 complet
      email, ATT&CK tags matching the detector registry;
    - drift: `labs/*/logs`, `fix.diff`, `alert.example.json`, the README tables,
      `docs/owasp-mapping.md`, `examples/demo/`, `examples/ai/alerts.json` (P7), the triage banner (P7).
-7. `sigma check`: `python -m sigma.cli.main check --fail-on-error --fail-on-issues labs`.
+7. `sigma check`: `python -m sigma.cli.main check --fail-on-error --fail-on-issues
+   --validation-config sigma-validation.yml labs` (R3 fallback, D10).
 8. `hook self-test`: runs `sh scripts/hooks/run_guard.sh` with canned JSON payloads (blocked and
    allowed ones) and compares exit codes; fails if `sh` is missing.
 9. `pytest -q -rs --cov --cov-branch --cov-fail-under=90 -p scripts.pytest_guard -m "not slow"`.
@@ -972,7 +974,7 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
   tests include the CLAUDE.md commit and WSL commands verbatim (D34, section 7); F6 release-check venv
   on Windows with the wheel built and installed there (D35, section 6.3, CLAUDE.md sections 1 and 4);
   F7 graphify exempt from the venv-interpreter rule (D36, section 9, CLAUDE.md sections 4 and 7).
-- 2026-11-28, P1, refinement of D33 from the owner (awaiting acceptance):
+- 2026-11-28, P1, refinement of D33 from the owner (accepted by the owner at the start of P2):
   `pytest_guard.self_check()` first verifies, by identity, that each target function is the guard's
   own wrapper; only then does it call it, and the wrapper raises before any real socket or process
   call. A target that is not wrapped is reported as FAIL without being called, so a broken guard can
@@ -1002,7 +1004,47 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
 - 2026-11-28, owner decision on the repo_check file listing (deviation 5): in `--full`, `gate.py`
   compares the file set repo_check walks with `git ls-files --cached --others --exclude-standard`
   and fails on any difference (section 6.2). Tested with an injected runner, no subprocess in tests.
-- 2026-11-28, P2 scope addition (awaiting acceptance): the sqlite connection gets
+- 2026-11-28, P2 scope addition (accepted by the owner at the start of P2): the sqlite connection gets
   `conn.set_authorizer` that denies ATTACH and DETACH; tests prove that ATTACH and VACUUM INTO are
   refused and that no file appears; the AST check bans `executescript` in the toy app packages
   (section 4, P2).
+- 2026-11-28, owner decisions at the start of P2: the D33 refinement (`self_check()` verifies each
+  target is the guard's wrapper by identity before calling it; probe timeout 0.1 s) and the P2 sqlite
+  scope addition (authorizer denying ATTACH and DETACH, ATTACH and VACUUM INTO tests, AST ban on
+  `executescript` in the toy app) are both ACCEPTED by the owner.
+- 2026-11-28, P2 deviations (awaiting acceptance):
+  1. R3 answered: yes, `sigma check` needs the network. Evidence: run in-process with an empty home
+     folder and every socket connect refused, it tried `d3fend.mitre.org:443` twice and failed;
+     source reading shows `attacktag` fetches the ATT&CK STIX bundle from github.com the same way
+     (both validators load their data on the first tag of any namespace). D10 fallback taken:
+     `sigma-validation.yml` runs every validator except `attacktag` and `d3_fendtag`, and the
+     gate passes `--validation-config sigma-validation.yml` (D10, section 6.1 step 7). D10 named
+     only the ATT&CK validator; the D3FEND one is excluded for the same reason. With the config:
+     0 network attempts, no cache folder created. The ATT&CK tag format stays in `repo_check`
+     (`attack.tNNNN[.NNN]` or a tactic name; the techniques must equal the detector's).
+  2. Owner decision in the P2 chat: `O'Brien` on VULNERABLE is the realistic 500 with a `db.error`
+     (the apostrophe breaks the pasted SQL); FIXED returns the row. The other three named hard
+     negatives return their rows on both variants. The extra benign `rock 'n' roll` behaves like
+     `O'Brien`. The detector flags none of them on either variant's log.
+  3. Detector signature (section 2.5): `detect(access, app, *, source_file)` takes numbered records
+     `(line number, record)`, because alerts carry 1-based line numbers (section 2.6) and a parsed
+     log may have skipped lines. `DetectorInfo.sigma_rule_ids` holds the Sigma rule UUIDs.
+  4. `make_app(variant, *, clock=None, sink=None)`: both keywords default (the D18 stepping clock, a
+     new sink); `ToyApp.close()` and a `weakref.finalize` close the sqlite connection, so no
+     ResourceWarning can fail a test under `filterwarnings = error`.
+  5. Modules not in section 2.1: `artifacts.py` (generation and drift, the single source for the
+     CLI writers and repo_check), `detect/runner.py`, `classes/catalog.py` (class registry),
+     `classes/scenarios.py` (Scenario model and runner); files `docs/class-readme-template.md` and
+     `sigma-validation.yml`.
+  6. The CLI writers (`gen-logs`, `diff`, `eval --write-readme`) take `--root` (default `.`) and
+     write only below it (D15: only to a path given on the command line). `gen-logs` also writes
+     `alert.example.json`, which is derived from the attack log.
+  7. A 405 logs `input.rejected` with `param: method`, `reason: method_not_allowed` (the closed
+     event vocabulary has no 405 event).
+  8. The class README writes OWASP, CWE and ATT&CK ids as plain text, without links, and the Sigma
+     rule has no `references:`: P1's `repo_check` refuses documentation hosts in `labs/` (a
+     synthetic folder; a P1 negative test asserts it). Open for the owner: allow the D21
+     documentation hosts in Markdown under `labs/`?
+  9. The seed users have names and roles only; their passwords arrive with brute force (P4).
+  10. `repo_check` runs the catalog, registry and drift checks only when the root is this
+      repository (it has `src/webseclab/`), so the temporary fixture trees of its tests stay small.

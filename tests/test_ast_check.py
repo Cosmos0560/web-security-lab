@@ -183,7 +183,28 @@ TOY_APP_ALLOWED = [
     "import html, hashlib, shlex",
     "import http.cookies",
     "import sqlite3\nsqlite3.connect(':memory:')",
+    "conn.execute('SELECT 1')",
+    "conn.executemany('INSERT INTO t VALUES (?)', rows)",
+    "execute_script = 1",
 ]
+
+
+EXECUTESCRIPT_FORMS = [
+    "conn.executescript('SELECT 1; SELECT 2')",
+    "state.db.conn.executescript(sql)",
+    "run = conn.executescript",
+    "getattr(conn, 'executescript')('SELECT 1')",
+]
+
+
+@pytest.mark.parametrize("source", EXECUTESCRIPT_FORMS)
+def test_executescript_is_banned_in_the_toy_app(source: str) -> None:
+    assert any("executescript" in message for message in problems(source, toy_app=True)), source
+
+
+@pytest.mark.parametrize("source", EXECUTESCRIPT_FORMS)
+def test_executescript_is_allowed_outside_the_toy_app(source: str) -> None:
+    assert problems(source) == [], source
 
 
 @pytest.mark.parametrize("source", TOY_APP_ALLOWED)

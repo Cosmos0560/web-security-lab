@@ -1,0 +1,33 @@
+--- a/src/webseclab/classes/sqli/vulnerable.py
++++ b/src/webseclab/classes/sqli/fixed.py
+@@ -1,4 +1,4 @@
+-"""SQLi, vulnerable variant: the search term is pasted into the SQL text."""
++"""SQLi, fixed variant: the search term is a bound parameter, never SQL text."""
+ 
+ from __future__ import annotations
+ 
+@@ -10,16 +10,22 @@
+ from webseclab.wsgi.router import PathParams, Route
+ 
+ 
++def like_pattern(term: str) -> str:
++    """`%term%` with LIKE's own wildcards escaped, so `100%` matches a literal percent sign."""
++    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
++    return f"%{escaped}%"
++
++
+ def routes(state: AppState) -> list[Route]:
+     def search(request: Request, params: PathParams) -> Response:
+         query = request.query("q")
+         sql = (
+             "SELECT name, price_cents FROM items"
+-            f" WHERE hidden = 0 AND name LIKE '%{query}%'"
++            " WHERE hidden = 0 AND name LIKE ? ESCAPE '\\'"
+             " ORDER BY name"
+         )
+         try:
+-            rows = state.db.execute(sql).fetchall()
++            rows = state.db.execute(sql, (like_pattern(query),)).fetchall()
+         except sqlite3.Error as error:
+             return error_page(state, error)
+         return results_page(state, query, rows)

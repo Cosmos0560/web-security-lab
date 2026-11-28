@@ -1,0 +1,4 @@
+203.0.113.7 - - [01/Nov/2026:09:30:00 +0000] "GET /search?q=%27+OR+1%3D1-- HTTP/1.1" 200 602 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:05 +0000] "GET /search?q=%27+UNION+SELECT+username%2C+role+FROM+users-- HTTP/1.1" 200 619 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:10 +0000] "GET /search?q=%27%3B+DROP+TABLE+items-- HTTP/1.1" 500 116 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:15 +0000] "GET /search?q=%27%20oR%20%271%27%3D%271%27-- HTTP/1.1" 200 626 "-" "Mozilla/5.0 (synthetic; attacker)" "-"

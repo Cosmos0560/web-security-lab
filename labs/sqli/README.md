@@ -1,0 +1,157 @@
+# SQL injection (sqli)
+
+Educational lab, never use against real systems. Every payload here targets only this repository's
+toy app, in-process; nothing listens on a port.
+
+## Overview and OWASP mapping
+
+The toy app's catalog search, `GET /search?q=`, looks items up in an in-memory sqlite database. The
+vulnerable variant pastes the search term into the SQL text, so a quote in the term ends the string
+literal and whatever follows is parsed as SQL. The fixed variant passes the term as a bound
+parameter; the database never parses it.
+
+| Field | Value |
+|---|---|
+| OWASP Top 10 2021 | A03:2021 Injection |
+| CWE | CWE-89, improper neutralization of special elements used in an SQL command |
+| Rule | WEBLAB-SQLI-001, severity high |
+| Endpoint | `GET /search?q=` |
+
+## Log samples
+
+Excerpts of the committed, generated logs in [logs/](logs/) (`webseclab gen-logs` drives the
+scenarios through the vulnerable app with an injected clock; nothing is hand-written).
+
+Attack, access log ([logs/attack.access.log](logs/attack.access.log)):
+
+```
+203.0.113.7 - - [01/Nov/2026:09:30:00 +0000] "GET /search?q=%27+OR+1%3D1-- HTTP/1.1" 200 602 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:05 +0000] "GET /search?q=%27+UNION+SELECT+username%2C+role+FROM+users-- HTTP/1.1" 200 619 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:10 +0000] "GET /search?q=%27%3B+DROP+TABLE+items-- HTTP/1.1" 500 116 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+```
+
+Attack, app log ([logs/attack.app.jsonl](logs/attack.app.jsonl)): the tautology returned all 11
+rows, hidden ones included; the stacked statement made the engine refuse a second statement.
+
+```
+{"ts":"2026-11-01T09:30:00Z","level":"INFO","event":"search.executed","request_id":"req-000001","client_ip":"203.0.113.7","method":"GET","target":"/search?q=%27+OR+1%3D1--","status":200,"user":null,"session_id":null,"detail":{"query":"' OR 1=1--","results":11}}
+{"ts":"2026-11-01T09:30:10Z","level":"ERROR","event":"db.error","request_id":"req-000003","client_ip":"203.0.113.7","method":"GET","target":"/search?q=%27%3B+DROP+TABLE+items--","status":500,"user":null,"session_id":null,"detail":{"error_class":"ProgrammingError"}}
+```
+
+Benign ([logs/benign.access.log](logs/benign.access.log)): shoppers, including the hard negatives
+`O'Brien`, `select a plan`, `drop shipping` and `union station`. On the vulnerable app the apostrophe
+in `O'Brien` breaks the SQL, which is a 500 with a `db.error`: the classic symptom that a field is
+injectable, logged by a harmless user.
+
+```
+198.51.100.20 - - [01/Nov/2026:09:00:05 +0000] "GET /search?q=lamp HTTP/1.1" 200 202 "https://webseclab.test/" "Mozilla/5.0 (synthetic)" "-"
+198.51.100.21 - - [01/Nov/2026:09:00:15 +0000] "GET /search?q=O%27Brien HTTP/1.1" 500 116 "https://webseclab.test/" "Mozilla/5.0 (synthetic)" "-"
+{"ts":"2026-11-01T09:00:15Z","level":"ERROR","event":"db.error","request_id":"req-000004","client_ip":"198.51.100.21","method":"GET","target":"/search?q=O%27Brien","status":500,"user":null,"session_id":null,"detail":{"error_class":"OperationalError"}}
+```
+
+## Detection
+
+Python detector: `src/webseclab/classes/sqli/detector.py`. It decodes the query string (`+` as a
+space, up to two rounds of percent-decoding, a length cap) and looks for SQL structure, not SQL
+words:
+
+- a quote followed by a boolean tautology (`' OR 1=1`, `' or 'a'='a`);
+- `UNION [ALL|DISTINCT] SELECT`;
+- a quote followed by a comment (`'--`, `'#`, `'/*`);
+- a quote followed by `;` and a statement keyword (`'; DROP`).
+
+Sigma rule: [sigma/weblab_sqli_001.yml](sigma/weblab_sqli_001.yml) (`category: webserver`,
+`cs-uri-query|contains`, raw and single-encoded spellings). It passes `sigma check` in the gate.
+
+Example alert ([alert.example.json](alert.example.json), the first alert on the attack log):
+
+```json
+{
+  "rule_id": "WEBLAB-SQLI-001",
+  "severity": "high",
+  "timestamp": "2026-11-01T09:30:00+00:00",
+  "src_ip": "203.0.113.7",
+  "target": "/search?q=%27+OR+1%3D1--",
+  "access_lines": [1],
+  "app_lines": [1],
+  "evidence": "' OR 1=1",
+  "message": "SQL injection indicator (tautology) in the query string"
+}
+```
+
+Python detector vs Sigma rule: both read only the access log's query string. The Python detector
+decodes up to two rounds of percent-encoding and matches with whitespace tolerance; the Sigma rule
+matches fixed raw and single-encoded substrings, so it misses `%20` and `+` mixes it does not list
+and every double-encoded payload. Neither uses the app log; the `db.error` events are triage
+context, not a detection signal (they also fire for `O'Brien`).
+
+## Vulnerable and fixed code
+
+[fix.diff](fix.diff) is generated from `vulnerable.py` and `fixed.py` by `webseclab diff` and
+drift-checked, so it is the real diff. The core of it:
+
+```diff
+-            f" WHERE hidden = 0 AND name LIKE '%{query}%'"
++            " WHERE hidden = 0 AND name LIKE ? ESCAPE '\\'"
+...
+-            rows = state.db.execute(sql).fetchall()
++            rows = state.db.execute(sql, (like_pattern(query),)).fetchall()
+```
+
+`like_pattern` also escapes LIKE's own wildcards, so `100% cotton` matches a literal percent sign
+instead of "100, anything, cotton".
+
+Defence in depth in both variants: the connection is `sqlite3.connect(":memory:")` with an
+authorizer that refuses ATTACH and DETACH (so `VACUUM INTO 'file'` and attached databases cannot
+create a file), and the toy app never calls `executescript` (the AST check bans it), so the stacked
+`; DROP TABLE` is refused by `execute` instead of run.
+
+## Tests
+
+`tests/test_sqli.py`, parametrized over both variants:
+
+- every attack payload works on VULNERABLE and fails on FIXED, each with its own oracle: hidden rows
+  in the page (tautology, mixed-case tautology), the users table's `administrator` role in the page
+  (UNION), a 500 from the refused second statement (stacked); FIXED returns zero results for all;
+- the stacked payload leaves the `items` table in place on both variants;
+- benign searches return their rows on both variants; `O'Brien` and `rock 'n' roll` return a 500 on
+  VULNERABLE (the apostrophe breaks the SQL) and their rows on FIXED;
+- the detector flags every attack line and no benign line, the four hard negatives included, on
+  the logs of both variants; double-encoded and whitespace variants are flagged;
+- ATTACH, DETACH and `VACUUM INTO` are refused and no file appears.
+
+## MITRE ATT&CK mapping
+
+| Technique | Why |
+|---|---|
+| T1190 Exploit Public-Facing Application | SQL injection against an internet-facing web application |
+
+Tactic: initial access. The ids are re-checked by the owner against the current ATT&CK release in P6.
+
+## What it can't do
+
+- A lone quote (`q=%27`), the usual first probe, is not flagged: it looks exactly like `O'Brien`.
+  Triage the 500 and `db.error` pattern instead (several from one IP in a short time).
+- Numeric-context injection without a quote (`id=1 OR 1=1`) is covered only by the tautology
+  pattern after a quote; `1 OR 1=1` alone is not matched.
+- Three or more rounds of percent-encoding, encodings other than percent and `+`, SQL comments
+  used as whitespace (`UNION/**/SELECT`), string concatenation and function-based evasion are not
+  decoded. The patterns are textbook indicators, not a parser.
+- Injection in a request body, a header or a cookie is invisible: only the query string is
+  logged and inspected.
+- A blind, time-based or boolean-based attack that uses only innocent-looking values produces no
+  indicator at all.
+- A search term that genuinely contains `union select` or `' or x=y` is a false positive.
+
+## SOC triage checklist
+
+1. Read the decoded `evidence` and the full `target`: which indicator, which parameter?
+2. Pull every request from the same `src_ip` in the surrounding hour; look for a probe sequence
+   (lone quote, then `ORDER BY`, then `UNION SELECT`).
+3. Check the paired app-log lines: a `search.executed` with an unusually high `results` count after
+   a tautology means the payload worked; `db.error` means the SQL broke.
+4. Compare response sizes (`%b`) of the alert lines with normal searches; a large jump suggests
+   extra rows were returned.
+5. Confirm the endpoint uses bound parameters (the fixed variant); if not, treat it as an
+   incident: rotate any credentials stored in the reachable tables and review database logs.
+6. Block or rate-limit the source if the activity continues, and record the case.

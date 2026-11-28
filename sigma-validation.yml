@@ -1,0 +1,10 @@
+# sigma-cli validation configuration for the gate's `sigma check` step (PLAN.md D10, risk R3).
+#
+# Every installed pySigma validator runs, except the two that download reference data on first use:
+# `attacktag` fetches the ATT&CK STIX bundle from github.com and `d3_fendtag` fetches the D3FEND
+# ontology from d3fend.mitre.org. Both break "network only to PyPI". The ATT&CK tag format is checked
+# offline by scripts/repo_check.py instead (`tag_format` and `namespace_tag` still run here).
+validators:
+  - all
+  - -attacktag
+  - -d3_fendtag
