@@ -492,6 +492,16 @@ def test_settings_register_the_launcher() -> None:
 
 
 @pytest.mark.reads_repository
+def test_settings_make_every_commit_ask_the_owner() -> None:
+    """Owner decision (P2 review): every `git commit` needs the owner's interactive approval, in
+    addition to the hook's gate-then-commit rule."""
+    settings = json.loads((REPO / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert set(settings) == {"permissions", "hooks"}
+    # Exactly this: no allow list that could pre-approve a commit.
+    assert settings["permissions"] == {"ask": ["Bash(git commit:*)"]}
+
+
+@pytest.mark.reads_repository
 def test_launcher_runs_guard_py_and_fails_closed() -> None:
     text = (REPO / "scripts" / "hooks" / "run_guard.sh").read_text(encoding="utf-8")
     assert 'hook="$here/guard.py"' in text

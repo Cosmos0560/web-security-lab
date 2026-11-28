@@ -12,8 +12,8 @@ parameter; the database never parses it.
 
 | Field | Value |
 |---|---|
-| OWASP Top 10 2021 | A03:2021 Injection |
-| CWE | CWE-89, improper neutralization of special elements used in an SQL command |
+| OWASP Top 10 2021 | [A03:2021 Injection](https://owasp.org/Top10/A03_2021-Injection/) |
+| CWE | [CWE-89](https://cwe.mitre.org/data/definitions/89.html), improper neutralization of special elements used in an SQL command |
 | Rule | WEBLAB-SQLI-001, severity high |
 | Endpoint | `GET /search?q=` |
 
@@ -124,7 +124,7 @@ create a file), and the toy app never calls `executescript` (the AST check bans 
 
 | Technique | Why |
 |---|---|
-| T1190 Exploit Public-Facing Application | SQL injection against an internet-facing web application |
+| [T1190](https://attack.mitre.org/techniques/T1190/) Exploit Public-Facing Application | SQL injection against an internet-facing web application |
 
 Tactic: initial access. The ids are re-checked by the owner against the current ATT&CK release in P6.
 
@@ -132,6 +132,12 @@ Tactic: initial access. The ids are re-checked by the owner against the current 
 
 - A lone quote (`q=%27`), the usual first probe, is not flagged: it looks exactly like `O'Brien`.
   Triage the 500 and `db.error` pattern instead (several from one IP in a short time).
+- At the `db.error` level `O'Brien` and a lone-quote probe such as `q=test'` look the same (a 500
+  and a `db.error` on the vulnerable app), and the detector does not tell them apart: it ignores
+  the app log and alerts only on SQL structure after a quote (a tautology, a comment, `;` with a
+  statement keyword, or `UNION SELECT`), so it flags neither, which fails in both directions, as
+  the probe is a false negative and an ordinary quoted word followed by `#`, `--` or `;` (`the
+  'best' #1 lamp`) is a false positive.
 - Numeric-context injection without a quote (`id=1 OR 1=1`) is covered only by the tautology
   pattern after a quote; `1 OR 1=1` alone is not matched.
 - Three or more rounds of percent-encoding, encodings other than percent and `+`, SQL comments

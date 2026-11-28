@@ -46,3 +46,22 @@ Real coverage: 96.02% branch (Windows full gate; all 11 steps passed).
 Known gaps: a lone-quote probe (`q=%27`) is not detected (indistinguishable from `O'Brien`), nor three encoding rounds, comment-as-whitespace, numeric context without a quote, or body/header injection (all in the README's "What it can't do"); the Sigma rule matches fixed spellings only and is validated, not measured; class READMEs carry OWASP/CWE/ATT&CK ids without links (deviation 8, question for the owner); `artifacts.py` line 74 (pairing failure) is not reached by a test; `scripts/pytest_guard.py` stays at 59% (P1 reason); "only the CLI writes files" is still not enforced by the AST check; the WSL full gate has not run on P2 yet (after the commit).
 Deviations from PLAN.md: ten, listed in the PLAN.md changelog entry "2026-11-28, P2 deviations" and awaiting acceptance: R3 fallback with both network validators excluded; O'Brien gives a 500 on VULNERABLE (owner decision in chat); numbered records in the detector signature; optional clock and sink in `make_app` plus `close()`; extra modules and files (artifacts, runner, catalog, scenarios, template, `sigma-validation.yml`); `--root` on the CLI writers, `gen-logs` also writes the alert example; 405 logs `input.rejected`; no links in labs/ READMEs and no Sigma `references:`; seed users without passwords until P4; repo_check's repository-only checks. Also recorded there: the owner's acceptance of the D33 refinement and the P2 sqlite item.
 Graphify: used, `graphify update .` at the start (exit 0, no topology changes); no query was needed because every file P2 touched was named in PLAN.md or already known from P1
+
+Committed after the owner's OK: `8d09e4d` (through the gate, fast gate passed, 934 passed and 10
+deselected, 95.82%). WSL full gate on `8d09e4d` (2026-11-28): PASSED, all 11 steps. Linux, Python
+3.14.4; 944 passed; coverage 96.02%; file-set check 79 walked, 79 listed, 0 differences; `sigma
+check` with the validation config left no `~/.cache/pysigma` in WSL either.
+
+### P2 follow-up (2026-11-28, after the owner's review)
+
+Protocol check: the commit `8d09e4d` followed the owner's chat message "OK, commit P2" (the text of
+a reply button offered in the wrap-up); no protocol deviation. The P2 entry above says "ten"
+deviations: the O'Brien item is now an owner clarification, so nine stay awaiting acceptance (PLAN.md
+changelog).
+
+Built: SQLi README (g) bullet: `O'Brien` and a lone-quote probe (`q=test'`) look alike at the `db.error` level, the detector flags neither (it ignores the app log and needs SQL structure after a quote), which fails both ways (missed probe; `the 'best' #1 lamp` is a false positive); the class README links to OWASP, CWE and ATT&CK again; `repo_check` allows the D21 documentation hosts in `labs/<class>/README.md` links only (owner decision); `.claude/settings.json` gets `"permissions": {"ask": ["Bash(git commit:*)"]}` with the hook registration unchanged; PLAN.md: D21 text, the O'Brien owner clarification, the owner decisions, the deviation list renumbered to nine.
+Tests added: 9 (953 total: 943 fast + 10 slow): the settings rule; the lone-quote probe and O'Brien both unflagged (the probe is a 500 and a `db.error` on VULNERABLE); the quoted-word false positive; D21 class-README links allowed, and refused for a non-D21 host in a class README, for `www.owasp.org`, and for D21 links in `labs/` notes, Sigma YAML, `labs/README.md` and `logs/README.md` (one P1 negative fixture replaced by these, per the owner decision).
+Real coverage: 96.02% branch (Windows full gate, all 11 steps passed, 953 passed).
+Known gaps: the ask rule takes effect only after the session reloads, and it is not live-tested yet; `Bash(git commit:*)` is a Bash rule (commits go through the Bash tool per CLAUDE.md; the hook already refuses a PowerShell commit, which cannot start with the gate there); the ATT&CK tag check has no dedicated negative case for a malformed technique id such as `attack.t119` (it is refused by the same "neither a technique id nor a tactic name" branch that `attack.initial_access` tests).
+Deviations from PLAN.md: none new.
+Graphify: not used, the follow-up touched known files only (repo_check.py, the SQLi README and tests, settings.json, test_guard.py, PLAN.md)

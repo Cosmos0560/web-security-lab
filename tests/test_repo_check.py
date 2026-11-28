@@ -66,7 +66,14 @@ NEGATIVES = [
     ("domain", "src/m.py", "u = '" + HTTPS + "localhost/'"),
     ("domain", "tests/t.py", "host = 'webseclab" + DOT + "com'"),
     ("domain", "labs/sqli/logs/a.log", "ref " + HTTPS + "www.owasp" + DOT + "org/x"),
-    ("domain", "labs/sqli/README.md", "[x](" + HTTPS + "owasp" + DOT + "org/x)"),
+    # D21 owner decision (P2 review): a class README may link to the D21 hosts, only to those;
+    # other files under labs/ stay synthetic-only.
+    ("domain", "labs/sqli/README.md", "[x](" + HTTPS + "pypi" + DOT + "org/x)"),
+    ("domain", "labs/sqli/README.md", "[x](" + HTTPS + "www.owasp" + DOT + "org/x)"),
+    ("domain", "labs/sqli/notes.md", "[x](" + HTTPS + "owasp" + DOT + "org/x)"),
+    ("domain", "labs/sqli/sigma/r.yml", "ref: " + HTTPS + "owasp" + DOT + "org/x"),
+    ("domain", "labs/README.md", "[x](" + HTTPS + "owasp" + DOT + "org/x)"),
+    ("domain", "labs/sqli/logs/README.md", "[x](" + HTTPS + "owasp" + DOT + "org/x)"),
     ("domain", "docs/a.md", "[x](" + HTTPS + "pypi" + DOT + "org/project/x)"),
     ("domain", "docs/a.md", "[x](" + HTTPS + "www.owasp" + DOT + "org/)"),
     ("domain", "scripts/x.py", "u = '" + HTTPS + "evil" + DOT + "io/'"),
@@ -120,6 +127,22 @@ NEAR_MISSES = [
         + "org/x",
     ),
     ("docs/a.md", "bare pypi" + DOT + "org outside synthetic data"),
+    (
+        "labs/sqli/README.md",
+        "[A03]("
+        + HTTPS
+        + "owasp"
+        + DOT
+        + "org/Top10/A03_2021-Injection/), [CWE-89]("
+        + HTTPS
+        + "cwe.mitre"
+        + DOT
+        + "org/data/definitions/89.html), [T1190]("
+        + HTTPS
+        + "attack.mitre"
+        + DOT
+        + "org/techniques/T1190/)",
+    ),
     ("docs/a.md", "a to-do list, to-be-decided, fix-me, todos, tbdx"),
     ("docs/a.md", "labs/<class>/, <int:name>, x < y > z, <script>, <img src=x>"),
     ("scripts/x.md", "from Port" + "Swigger docs (outside the synthetic dirs)"),

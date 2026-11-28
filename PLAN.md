@@ -224,8 +224,9 @@ Rejected: a manual pre-release review (forgets things).
 
 ### D21. Domains and the documentation link allowlist
 Synthetic data (logs, the app, tests, payloads, examples) uses only `example.com`, `*.example.com` and
-`*.test`; the app's host is `webseclab.test`. Markdown reference links may additionally use exactly
-these hosts: `owasp.org`, `cwe.mitre.org`, `attack.mitre.org`, `sigmahq.io`, `github.com` (CI badge and
+`*.test`; the app's host is `webseclab.test`. Markdown reference links (outside the synthetic
+folders, and in the class READMEs `labs/<class>/README.md`: owner decision in the P2 review) may
+additionally use exactly these hosts: `owasp.org`, `cwe.mitre.org`, `attack.mitre.org`, `sigmahq.io`, `github.com` (CI badge and
 the Sigma specification repository). Adding a host needs a decision in this file. Accepted by the owner
 as written on 2026-11-28 (Q3).
 Rejected: no external links at all (an OWASP and ATT&CK mapping without links is harder to verify).
@@ -1022,29 +1023,49 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
      only the ATT&CK validator; the D3FEND one is excluded for the same reason. With the config:
      0 network attempts, no cache folder created. The ATT&CK tag format stays in `repo_check`
      (`attack.tNNNN[.NNN]` or a tactic name; the techniques must equal the detector's).
-  2. Owner decision in the P2 chat: `O'Brien` on VULNERABLE is the realistic 500 with a `db.error`
-     (the apostrophe breaks the pasted SQL); FIXED returns the row. The other three named hard
-     negatives return their rows on both variants. The extra benign `rock 'n' roll` behaves like
-     `O'Brien`. The detector flags none of them on either variant's log.
-  3. Detector signature (section 2.5): `detect(access, app, *, source_file)` takes numbered records
+  2. Detector signature (section 2.5): `detect(access, app, *, source_file)` takes numbered records
      `(line number, record)`, because alerts carry 1-based line numbers (section 2.6) and a parsed
      log may have skipped lines. `DetectorInfo.sigma_rule_ids` holds the Sigma rule UUIDs.
-  4. `make_app(variant, *, clock=None, sink=None)`: both keywords default (the D18 stepping clock, a
+  3. `make_app(variant, *, clock=None, sink=None)`: both keywords default (the D18 stepping clock, a
      new sink); `ToyApp.close()` and a `weakref.finalize` close the sqlite connection, so no
      ResourceWarning can fail a test under `filterwarnings = error`.
-  5. Modules not in section 2.1: `artifacts.py` (generation and drift, the single source for the
+  4. Modules not in section 2.1: `artifacts.py` (generation and drift, the single source for the
      CLI writers and repo_check), `detect/runner.py`, `classes/catalog.py` (class registry),
      `classes/scenarios.py` (Scenario model and runner); files `docs/class-readme-template.md` and
      `sigma-validation.yml`.
-  6. The CLI writers (`gen-logs`, `diff`, `eval --write-readme`) take `--root` (default `.`) and
+  5. The CLI writers (`gen-logs`, `diff`, `eval --write-readme`) take `--root` (default `.`) and
      write only below it (D15: only to a path given on the command line). `gen-logs` also writes
      `alert.example.json`, which is derived from the attack log.
-  7. A 405 logs `input.rejected` with `param: method`, `reason: method_not_allowed` (the closed
+  6. A 405 logs `input.rejected` with `param: method`, `reason: method_not_allowed` (the closed
      event vocabulary has no 405 event).
-  8. The class README writes OWASP, CWE and ATT&CK ids as plain text, without links, and the Sigma
-     rule has no `references:`: P1's `repo_check` refuses documentation hosts in `labs/` (a
-     synthetic folder; a P1 negative test asserts it). Open for the owner: allow the D21
-     documentation hosts in Markdown under `labs/`?
-  9. The seed users have names and roles only; their passwords arrive with brute force (P4).
-  10. `repo_check` runs the catalog, registry and drift checks only when the root is this
-      repository (it has `src/webseclab/`), so the temporary fixture trees of its tests stay small.
+  7. The Sigma rule has no `references:` (D21 documentation hosts are for Markdown links only;
+     see the owner decision on class READMEs below). In `8d09e4d` the class README also had no
+     links; the owner decision restores them.
+  8. The seed users have names and roles only; their passwords arrive with brute force (P4).
+  9. `repo_check` runs the catalog, registry and drift checks only when the root is this
+     repository (it has `src/webseclab/`), so the temporary fixture trees of its tests stay small.
+- 2026-11-28, P2 owner clarification (not a deviation): `O'Brien` on VULNERABLE is the realistic
+  500 with a `db.error` (the apostrophe breaks the pasted SQL); FIXED returns the row. The other
+  three named hard negatives return their rows on both variants; the extra benign `rock 'n' roll`
+  behaves like `O'Brien`. The detector flags none of them on either variant's log. "Benign
+  scenarios must work on both variants" (section 5) is read with this clarification.
+- 2026-11-28, P2 review, owner decisions:
+  1. D21: class READMEs (`labs/<class>/README.md`) may link to the D21 documentation hosts, and
+     only to those; every other file under `labs/` stays synthetic-only. `repo_check` enforces
+     it; the P1 negative fixture that refused an OWASP link in a class README is replaced by
+     negatives for a non-D21 host in a class README and for D21 links in other `labs/` files.
+  2. Every commit needs the owner's interactive approval: `.claude/settings.json` gets
+     `"permissions": {"ask": ["Bash(git commit:*)"]}`, next to the unchanged hook registration,
+     with a test that checks both.
+- 2026-11-28, owner decisions on the nine P2 deviations (numbering of the "P2 deviations" entry):
+  - ACCEPTED: 1 (R3 fallback, `attacktag` and `d3_fendtag` excluded), 2 (detector signature with
+    numbered records), 4 (the extra modules and files), 5 (CLI `--root`; `gen-logs` writes
+    `alert.example.json`), 8 (seed users without passwords until P4).
+  - ACCEPTED ON CONDITION, verified at the start of P3: 3 (`make_app` defaults) only if the default
+    clock is deterministic, never wall time; 9 (repository-only checks) only if the catalog, the
+    registry and the drift check each have a negative test.
+  - REJECTED, fixed in P3: 6 (a 405 logging `input.rejected`). A 405 logs the new event
+    `http.method_not_allowed` with no detail keys, added to the closed vocabulary in section 2.4
+    and in the code.
+  - CHANGED, fixed in P3: 7 (no Sigma `references:`). The D21 documentation hosts are also allowed
+    inside the `references:` list of Sigma rules, and nowhere else in YAML.

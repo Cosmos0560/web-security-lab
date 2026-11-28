@@ -184,6 +184,7 @@ CWE_ID = re.compile(r"\bCWE-([^\s,.;:)\]|`'\"]*)")
 ATTACK_ID = re.compile(r"\bT[0-9]+(?:\.[0-9]+)?\b")
 ATTACK_ID_VALID = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?")
 FENCE = re.compile(r"^(```|~~~)")
+CLASS_README = re.compile(r"labs/[^/]+/README\.md")
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -338,7 +339,10 @@ def _domain_findings(path: str, text: str, *, synthetic: bool, markdown: bool) -
             continue  # IP literals are the IP checks' business; templates are not hosts
         if _in_documentation_range(host) is not None:
             continue
-        allowed = synthetic_host(host) or (not synthetic and host in DOC_LINK_HOSTS)
+        # Owner decision (P2 review, D21): a class README under labs/ may link to the D21
+        # documentation hosts, and only to those; every other file in labs/ stays synthetic-only.
+        doc_links_allowed = not synthetic or bool(CLASS_README.fullmatch(path))
+        allowed = synthetic_host(host) or (doc_links_allowed and host in DOC_LINK_HOSTS)
         if not allowed:
             where = "synthetic data" if synthetic else ("a link" if markdown else "a URL")
             findings.append(

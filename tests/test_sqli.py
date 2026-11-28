@@ -230,6 +230,29 @@ def test_encoded_and_whitespace_variants_are_flagged(target: str) -> None:
     assert len(result.alerts) == 1
 
 
+def test_lone_quote_probe_and_obrien_are_both_unflagged() -> None:
+    """README (g): at the db.error level they look alike; the detector flags neither."""
+    assert find_indicator("test'") is None
+    assert find_indicator("O'Brien") is None
+    results, sink = run(
+        [Scenario("probe", "/search?q=test%27", sqli.ATTACKER_IP)],
+        Variant.VULNERABLE,
+        start=sqli.ATTACK_START,
+    )
+    assert results[0].response.status == 500
+    assert sink.app[0].event is Event.DB_ERROR
+    assert (
+        run_detectors([SqliDetector()], sink.access_text(), sink.app_text(), source_file="x").alerts
+        == ()
+    )
+
+
+def test_quoted_word_before_a_comment_marker_is_a_documented_false_positive() -> None:
+    found = find_indicator("the 'best' #1 lamp")
+    assert found is not None
+    assert found[0] == "quote then comment"
+
+
 def test_triple_encoding_is_a_documented_miss() -> None:
     line = (
         "203.0.113.7 - - [01/Nov/2026:09:30:00 +0000] "
