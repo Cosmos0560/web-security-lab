@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import io
 import json
-import runpy
 import sys
 from pathlib import Path
 
 import pytest
 
 import webseclab
+from scripts.entry_point import run_webseclab_main
 from webseclab import artifacts
 from webseclab.artifacts import Kind
 from webseclab.classes.catalog import entry
@@ -52,7 +52,7 @@ def test_module_entry_point(
 ) -> None:
     monkeypatch.setattr(sys, "argv", ["webseclab", "--version"])
     with pytest.raises(SystemExit) as stop:
-        runpy.run_module("webseclab", run_name="__main__", alter_sys=False)
+        run_webseclab_main()
     assert stop.value.code == 0
     assert capsys.readouterr().out.strip() == webseclab.__version__
 

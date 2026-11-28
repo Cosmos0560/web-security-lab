@@ -160,8 +160,8 @@ access or call).
   `imaplib`, `xmlrpc`, `webbrowser`, `wsgiref.simple_server`, `wsgiref.handlers`.
   `http.cookies`, `http.HTTPStatus` and `urllib.parse` stay allowed.
 - Native code and bypasses: `ctypes`, `importlib` (including `importlib.metadata`; the version comes
-  from `__version__`, D31), `__import__`, `eval`, `exec`, `compile`, `sys.modules`, `getattr` /
-  `setattr` on the `os` module. `eval`, `exec`, `compile` and `__import__` are banned only as the
+  from `__version__`, D31), `runpy`, `__import__`, `eval`, `exec`, `compile`, `sys.modules`,
+  `getattr` / `setattr` on the `os` module. `eval`, `exec`, `compile` and `__import__` are banned only as the
   builtins, that is a call whose function is the bare name (`eval(...)`); attribute calls such as
   `re.compile(...)` and local names that merely contain these words (`evaluate`, `retrieval`) stay
   allowed (D32).
@@ -171,8 +171,8 @@ access or call).
   Detectors and the CLI may read files; only the CLI writes, and only to a path given on its command
   line.
 
-Exempt: `scripts/` (gate.py, ast_check.py, repo_check.py, pytest_guard.py, hooks/), because the gate
-has to run tools as subprocesses. CLAUDE.md states this exemption explicitly. CLI tests call
+Exempt: `scripts/` (gate.py, ast_check.py, repo_check.py, pytest_guard.py, entry_point.py, hooks/),
+because the gate has to run tools as subprocesses. CLAUDE.md states this exemption explicitly. CLI tests call
 `main(argv)` in-process, never through a subprocess. The AST check is a guardrail, not a sandbox
 (THREAT_MODEL.md says so).
 Reason: catches forbidden code on every path, including paths no test reaches.
@@ -370,7 +370,7 @@ pyproject.toml  .gitignore  .gitattributes
 .claude/settings.json                 # PreToolUse hook registration
 .github/workflows/ci.yml
 scripts/
-  gate.py  ast_check.py  repo_check.py  pytest_guard.py
+  gate.py  ast_check.py  repo_check.py  pytest_guard.py  entry_point.py
   hooks/guard.py  hooks/run_guard.sh
 src/webseclab/
   __init__.py (__version__, D31)  __main__.py  cli.py
@@ -1095,3 +1095,10 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
      request shows whether the payload is rendered); an empty comment is a 400 `input.rejected`;
      `GET /greet` reflects the name as element content and inside a quoted attribute.
   6. All three Sigma rules carry `references:` to the D21 hosts.
+- 2026-11-28, owner decision on the six P3 deviations: all six (1 to 6 of the "P3 deviations"
+  entry) are ACCEPTED. Not decided: whether the AST check also bans `runpy` in `src/` and `tests/`
+  (a known gap in the P3 report).
+- 2026-11-28, owner decision: the AST check bans `runpy` in `src/` and `tests/` (D15).
+  Consequence (awaiting acceptance): the P1 entry-point test used `runpy`, so the call moved to
+  `scripts/entry_point.py` (exempt, like the D33 pattern), whose one function takes no module name
+  and can only run `webseclab`.

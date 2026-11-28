@@ -7,7 +7,7 @@ Usage: `python scripts/ast_check.py src tests`. Exit 0 clean, 1 findings, 2 usag
 Everywhere checked:
 * process creation, network and native-code modules (imports in every form, attribute access);
 * `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, `os.posix_spawn*`, `os.fork*`, `os.startfile`;
-* `importlib`, `sys.modules`, bare-name calls of the builtins `eval`, `exec`, `compile` and
+* `importlib`, `runpy`, `sys.modules`, bare-name calls of the builtins `eval`, `exec`, `compile` and
   `__import__` (attribute calls such as `re.compile(...)` stay allowed, D32), `getattr`, `setattr`,
   `delattr` and `vars` on the `os`, `sys` and `builtins` modules;
 * `sqlite3.connect` only with the string literal `":memory:"`.
@@ -62,6 +62,7 @@ BANNED_MODULES = frozenset(
         # D15: native code and bypasses
         "ctypes",
         "importlib",
+        "runpy",  # owner decision (P3): runs a module by name, like importlib
         # Same spirit (recorded as a deviation): the C modules behind the bans above.
         "_socket",
         "_ssl",

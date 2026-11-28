@@ -66,13 +66,14 @@ and remediation, not exploitation. Project 8 of a portfolio; the quality bar is 
   (`os.popen`, `os.exec*`, `os.spawn*`, `os.posix_spawn*`, `os.fork*`, `os.startfile`, `pty`,
   `multiprocessing`, `asyncio`, `http.client`, `http.server`, `socketserver`, `ssl`, `ftplib`,
   `smtplib`, `poplib`, `imaplib`, `xmlrpc`, `webbrowser`, `wsgiref.simple_server`, `wsgiref.handlers`,
-  `ctypes`, `importlib` including `importlib.metadata`, `__import__`, `eval`, `exec`, `compile`,
-  `sys.modules`, `getattr`/`setattr` on `os`), and all filesystem access inside the toy app packages.
+  `ctypes`, `importlib` including `importlib.metadata`, `runpy`, `__import__`, `eval`, `exec`,
+  `compile`, `sys.modules`, `getattr`/`setattr` on `os`), and all filesystem access inside the toy
+  app packages.
   `eval`, `exec`, `compile` and `__import__` are banned only as the builtins (bare-name calls);
   `re.compile(...)` and names that merely contain those words stay allowed (PLAN.md D32).
 - `scripts/` is EXEMPT from the AST check (gate.py, ast_check.py, repo_check.py, pytest_guard.py,
-  hooks/), because the gate must run tools as subprocesses. Nothing outside `scripts/` gets that
-  exemption.
+  entry_point.py, hooks/), because the gate must run tools as subprocesses. Nothing outside
+  `scripts/` gets that exemption.
 - CLI tests call `main(argv)` in-process, never through a subprocess. Hook tests call its
   `evaluate()` in-process; the gate's hook self-test step exercises the launcher. The pytest guard is
   tested through `scripts.pytest_guard.self_check()`, which reports which blocked calls were refused;

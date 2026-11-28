@@ -89,3 +89,15 @@ Real coverage: 97.51% branch (Windows full gate, all 11 steps passed, 1393 passe
 Known gaps: every class detects 14/14 or 12/12 on datasets written alongside its detector, so the table shows consistency, not a real-world rate (each README lists the misses); Sigma rules are validated, not measured (conversion test is P5); the AST check does not ban `runpy`, which can load a module by name much like the banned `importlib` (not changed: owner's call); `Path.replace` is not covered by the write rule; the CSP header is tested for presence, not browser enforcement; the WSL full gate has not run on P3 yet (after the commit).
 Deviations from PLAN.md: six, listed in the PLAN.md changelog entry "2026-11-28, P3 deviations" and awaiting acceptance: a wider write rule; guard coverage through `rehearse()`/`runpy`; SQLi detector, seed and hard-negative additions; path traversal details; XSS endpoint details; `references:` in all Sigma rules.
 Graphify: used, `graphify update .` at the start; no query was needed because the plan sections and the file list named every file P3 touched
+
+Committed after the owner's OK: `61c4f62` (through the gate, fast gate passed, 1383 passed and 10
+deselected, 97.33%). Permission prompt: not observable from the session. WSL full gate on `61c4f62`
+(2026-11-28): PASSED, all 11 steps. Linux, Python 3.14.4; 1393 passed; coverage 97.51%; file-set
+check 109 walked, 109 listed, 0 differences.
+
+Owner decision after the commit: all six P3 deviations accepted (PLAN.md changelog).
+
+Owner decision: ban `runpy` in the AST check. Done, with three negative fixtures. The entry-point
+test in `tests/test_cli.py` used `runpy`; its call moved to `scripts/entry_point.py` (one function,
+no module name argument), awaiting acceptance (PLAN.md changelog). Windows full gate after the
+change (not committed yet): all 11 steps passed, 1396 passed, 97.51%.
