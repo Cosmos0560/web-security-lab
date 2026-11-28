@@ -25,21 +25,22 @@ scenarios through the vulnerable app with an injected clock; nothing is hand-wri
 Attack, access log ([logs/attack.access.log](logs/attack.access.log)):
 
 ```
-203.0.113.7 - - [01/Nov/2026:09:30:00 +0000] "GET /search?q=%27+OR+1%3D1-- HTTP/1.1" 200 602 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
-203.0.113.7 - - [01/Nov/2026:09:30:05 +0000] "GET /search?q=%27+UNION+SELECT+username%2C+role+FROM+users-- HTTP/1.1" 200 619 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:00 +0000] "GET /search?q=%27+OR+1%3D1-- HTTP/1.1" 200 642 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
+203.0.113.7 - - [01/Nov/2026:09:30:05 +0000] "GET /search?q=%27+UNION+SELECT+username%2C+role+FROM+users-- HTTP/1.1" 200 659 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
 203.0.113.7 - - [01/Nov/2026:09:30:10 +0000] "GET /search?q=%27%3B+DROP+TABLE+items-- HTTP/1.1" 500 116 "-" "Mozilla/5.0 (synthetic; attacker)" "-"
 ```
 
-Attack, app log ([logs/attack.app.jsonl](logs/attack.app.jsonl)): the tautology returned all 11
+Attack, app log ([logs/attack.app.jsonl](logs/attack.app.jsonl)): the tautology returned all 12
 rows, hidden ones included; the stacked statement made the engine refuse a second statement.
 
 ```
-{"ts":"2026-11-01T09:30:00Z","level":"INFO","event":"search.executed","request_id":"req-000001","client_ip":"203.0.113.7","method":"GET","target":"/search?q=%27+OR+1%3D1--","status":200,"user":null,"session_id":null,"detail":{"query":"' OR 1=1--","results":11}}
+{"ts":"2026-11-01T09:30:00Z","level":"INFO","event":"search.executed","request_id":"req-000001","client_ip":"203.0.113.7","method":"GET","target":"/search?q=%27+OR+1%3D1--","status":200,"user":null,"session_id":null,"detail":{"query":"' OR 1=1--","results":12}}
 {"ts":"2026-11-01T09:30:10Z","level":"ERROR","event":"db.error","request_id":"req-000003","client_ip":"203.0.113.7","method":"GET","target":"/search?q=%27%3B+DROP+TABLE+items--","status":500,"user":null,"session_id":null,"detail":{"error_class":"ProgrammingError"}}
 ```
 
 Benign ([logs/benign.access.log](logs/benign.access.log)): shoppers, including the hard negatives
-`O'Brien`, `select a plan`, `drop shipping` and `union station`. On the vulnerable app the apostrophe
+`O'Brien`, `select a plan`, `drop shipping`, `union station`, `rock 'n' roll` and
+`order by mail`. On the vulnerable app the apostrophe
 in `O'Brien` breaks the SQL, which is a 500 with a `db.error`: the classic symptom that a field is
 injectable, logged by a harmless user.
 
@@ -57,6 +58,7 @@ words:
 
 - a quote followed by a boolean tautology (`' OR 1=1`, `' or 'a'='a`);
 - `UNION [ALL|DISTINCT] SELECT`;
+- a quote followed by `ORDER BY` and a column number (`' ORDER BY 5`);
 - a quote followed by a comment (`'--`, `'#`, `'/*`);
 - a quote followed by `;` and a statement keyword (`'; DROP`).
 
@@ -110,13 +112,17 @@ create a file), and the toy app never calls `executescript` (the AST check bans 
 
 `tests/test_sqli.py`, parametrized over both variants:
 
-- every attack payload works on VULNERABLE and fails on FIXED, each with its own oracle: hidden rows
-  in the page (tautology, mixed-case tautology), the users table's `administrator` role in the page
-  (UNION), a 500 from the refused second statement (stacked); FIXED returns zero results for all;
+- twelve attack requests, one textbook technique each, work on VULNERABLE and fail on FIXED, each
+  with its own oracle: hidden rows in the page (four tautology forms and a guessed column filter),
+  a normal row (the `AND 1=1` boolean probe), the users table's `administrator` role in the page
+  (`UNION` and `UNION ALL`), an extra `None` row (the NULL column probe), the `CREATE TABLE` text
+  (schema read), a 500 (the refused second statement, and the `ORDER BY` probe); FIXED returns zero
+  results for all;
 - the stacked payload leaves the `items` table in place on both variants;
-- benign searches return their rows on both variants; `O'Brien` and `rock 'n' roll` return a 500 on
-  VULNERABLE (the apostrophe breaks the SQL) and their rows on FIXED;
-- the detector flags every attack line and no benign line, the four hard negatives included, on
+- thirty benign requests behave as expected on both variants; `O'Brien`, `rock 'n' roll` and
+  `Bob's or Alice's` return a 500 on VULNERABLE (the apostrophe breaks the SQL) and a normal answer
+  on FIXED;
+- the detector flags every attack line and no benign line, the six hard negatives included, on
   the logs of both variants; double-encoded and whitespace variants are flagged;
 - ATTACH, DETACH and `VACUUM INTO` are refused and no file appears.
 

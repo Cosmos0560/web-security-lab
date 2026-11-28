@@ -269,7 +269,8 @@ def test_every_event_round_trips_with_its_detail_keys() -> None:
 
 def test_event_vocabulary_is_closed_and_complete() -> None:
     assert set(DETAIL_KEYS) == set(Event)
-    assert len(Event) == 16
+    assert len(Event) == 17
+    assert DETAIL_KEYS[Event.HTTP_METHOD_NOT_ALLOWED] == ()
 
 
 def test_detail_is_read_only_and_records_are_hashable() -> None:

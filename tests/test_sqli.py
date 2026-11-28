@@ -17,7 +17,16 @@ from webseclab.logs.formats import Event, Level, pairing_mismatches
 from webseclab.wsgi.app import Variant, make_app
 from webseclab.wsgi.testclient import TestClient
 
-HARD_NEGATIVES = {"O'Brien", "select a plan", "drop shipping", "union station"}
+HARD_NEGATIVES = {
+    "O'Brien",
+    "select a plan",
+    "drop shipping",
+    "union station",
+    "rock 'n' roll",
+    "order by mail",
+}
+# These break the vulnerable SQL: a 500 there, their rows on FIXED.
+BREAKS_VULNERABLE_SQL = {"O'Brien", "rock 'n' roll"}
 
 
 @pytest.mark.parametrize("variant", list(Variant))
@@ -43,16 +52,15 @@ def test_attack_oracles_in_detail(variant: Variant) -> None:
     assert by_name["stacked"].status == (500 if vulnerable else 200)
     events = [record.event for record in sink.app]
     if vulnerable:
-        assert events == [
-            Event.SEARCH_EXECUTED,
-            Event.SEARCH_EXECUTED,
-            Event.DB_ERROR,
-            Event.SEARCH_EXECUTED,
-        ]
-        assert sink.app[2].detail["error_class"] == "ProgrammingError"
-        assert sink.app[2].level is Level.ERROR
+        errors = {
+            scenario.name: record.detail["error_class"]
+            for scenario, record in zip(sqli.ATTACKS, sink.app, strict=True)
+            if record.event is Event.DB_ERROR
+        }
+        assert errors == {"stacked": "ProgrammingError", "order-by-probe": "OperationalError"}
+        assert all(r.level is Level.ERROR for r in sink.app if r.event is Event.DB_ERROR)
     else:
-        assert events == [Event.SEARCH_EXECUTED] * 4
+        assert events == [Event.SEARCH_EXECUTED] * len(sqli.ATTACKS)
         assert all(record.detail["results"] == 0 for record in sink.app)
 
 
@@ -75,11 +83,11 @@ def test_benign_traffic_works_on_both_variants(variant: Variant, scenario: Scena
     assert check(results[0].response), (scenario.name, results[0].response.status)
 
 
-def test_hard_negatives_are_the_named_four() -> None:
+def test_hard_negatives_are_the_named_ones() -> None:
     assert {s.name for s in sqli.BENIGN if s.hard_negative} == HARD_NEGATIVES
 
 
-@pytest.mark.parametrize("name", sorted(HARD_NEGATIVES - {"O'Brien"}))
+@pytest.mark.parametrize("name", sorted(HARD_NEGATIVES - BREAKS_VULNERABLE_SQL))
 @pytest.mark.parametrize("variant", list(Variant))
 def test_hard_negatives_return_their_row_on_both_variants(name: str, variant: Variant) -> None:
     scenario = next(s for s in sqli.BENIGN if s.name == name)
@@ -181,6 +189,8 @@ def test_detector_without_an_app_log() -> None:
         ("' UNION SELECT a, b FROM users", "union select"),
         ("x union all select 1", "union select"),
         ("x UNION DISTINCT SELECT 1", "union select"),
+        ("' ORDER BY 5", "order by probe"),
+        ("x') order by 12", "order by probe"),
         ("admin'--", "quote then comment"),
         ("admin' #", "quote then comment"),
         ("admin'/*", "quote then comment"),
@@ -208,6 +218,9 @@ def test_indicators(decoded: str, indicator: str) -> None:
         "",
         "'",
         "trade union; select committee",
+        "order by mail",
+        "order by 5 pm",
+        "Bob's order by mail",
     ],
 )
 def test_hard_negative_text_has_no_indicator(decoded: str) -> None:

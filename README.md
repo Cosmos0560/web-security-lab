@@ -8,7 +8,11 @@ app that runs only in-process. For every class: how the attack shows up in logs,
 (Python detector and Sigma rule), how it is fixed, and how the fix is proven by tests.
 
 This README is a stub; the full README is written in Phase 6. The log formats are defined in
-[docs/log-formats.md](docs/log-formats.md). Classes so far: [SQL injection](labs/sqli/README.md).
+[docs/log-formats.md](docs/log-formats.md). Classes so far: [SQL injection](labs/sqli/README.md),
+[cross-site scripting](labs/xss/README.md) and [path traversal](labs/path_traversal/README.md).
+
+Stored XSS is detected from the app log only: a comment travels in a POST body that the access log
+does not carry, so no access-log rule can see it.
 
 ## Detection metrics
 
@@ -19,7 +23,9 @@ Python detectors only, measured on this repository's own synthetic dataset (`lab
 
 | Class | Attack lines | Attack lines flagged | Detection rate (attack lines flagged / attack lines) | Benign lines | Benign lines flagged | False positive rate (benign lines flagged / benign lines) | Hard negatives flagged / hard negatives |
 |---|---|---|---|---|---|---|---|
-| sqli | 4 | 4 | 100.0% | 11 | 0 | 0.0% | 0 / 4 |
+| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 |
+| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 |
+| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 |
 <!-- webseclab:metrics:end -->
 
 License: MIT.

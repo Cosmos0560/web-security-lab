@@ -155,6 +155,46 @@ def test_near_misses_pass(path: str, text: str) -> None:
     assert check_text(path, text) == [], (path, text)
 
 
+# -- D21 hosts in Sigma `references:` (owner decision, P2 deviation 7) --------------------------
+
+RULE_PATH = "labs/xss/sigma/r.yml"
+DOC_URL = HTTPS + "owasp" + DOT + "org/x"
+OTHER_URL = HTTPS + "pypi" + DOT + "org/x"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"references:\n  - {DOC_URL}\n  - {HTTPS}attack.mitre{DOT}org/techniques/T1190/\n",
+        f'title: t\nreferences:\n  - "{DOC_URL}"\nlevel: high\n',
+        f"references: ['{DOC_URL}']\n",
+    ],
+)
+def test_documentation_hosts_pass_inside_sigma_references(text: str) -> None:
+    assert check_text(RULE_PATH, text) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        (RULE_PATH, f"description: see {DOC_URL}\n"),
+        (RULE_PATH, f"falsepositives:\n  - {DOC_URL}\n"),
+        (RULE_PATH, f"title: {DOC_URL}\nreferences:\n  - {DOC_URL}\n"),
+        (RULE_PATH, f"references:\n  - {DOC_URL}\nfalsepositives:\n  - {DOC_URL}\n"),
+        (RULE_PATH, f"references: {DOC_URL}\n"),  # a string, not a list
+        (RULE_PATH, f"related:\n  references:\n    - {DOC_URL}\n"),  # not top level
+        (RULE_PATH, f"references:\n  - id: {DOC_URL}\n"),  # not a plain item
+        (RULE_PATH, f"references:\n  # {DOC_URL}\n  - x\n"),  # a comment
+        (RULE_PATH, f"references:\n  - {OTHER_URL}\n"),  # not a D21 host
+        (RULE_PATH, f"references:\n  - {DOC_URL}\nbroken: [\n"),  # unparseable YAML
+        (RULE_PATH, f"- {DOC_URL}\n"),  # not a mapping
+        ("labs/xss/notes.yml", f"references:\n  - {DOC_URL}\n"),  # not a Sigma rule
+    ],
+)
+def test_documentation_hosts_are_refused_elsewhere_in_yaml(path: str, text: str) -> None:
+    assert "domain" in checks(path, text), text
+
+
 def test_finding_line_numbers_and_text() -> None:
     address = "10.1" + ".2.3"
     (finding,) = check_text("docs/a.md", f"ok\nok\nhost {address}\n")

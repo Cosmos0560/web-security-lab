@@ -25,7 +25,9 @@ from scripts.repo_check import (
     level2_headings,
 )
 from webseclab import artifacts
+from webseclab.classes.path_traversal.detector import SIGMA_RULE_ID as PATH_RULE_ID
 from webseclab.classes.sqli.detector import SIGMA_RULE_ID
+from webseclab.classes.xss.detector import SIGMA_RULE_ID as XSS_RULE_ID
 from webseclab.metrics.tables import BEGIN, END
 
 REPO = Path(__file__).resolve().parent.parent
@@ -146,6 +148,14 @@ EMAIL_AUTHOR = "someone" + "@" + "example" + ".com"
         (GOOD_RULE.replace("level: high", "level: severe"), "`level` must be"),
         (GOOD_RULE.replace("attack.initial-access", "attack.initial_access"), "neither"),
         (GOOD_RULE.replace("  - attack.t1190\n", ""), "technique tag"),
+        # Malformed technique ids next to a good one: only the bad tag is reported.
+        *(
+            (
+                GOOD_RULE.replace("  - attack.t1190\n", f"  - attack.t1190\n  - attack.{bad}\n"),
+                f"ATT&CK tag `attack.{bad}` is neither a technique id nor a tactic name",
+            )
+            for bad in ("t119", "t11900", "t1190.1")
+        ),
     ],
 )
 def test_bad_rules(text: str, expected: str) -> None:
@@ -210,17 +220,27 @@ def test_is_this_repository(tmp_path: Path) -> None:
     assert not repo_check.is_this_repository(tmp_path)
 
 
+OTHER_RULES = (
+    SigmaMeta("x.yml", XSS_RULE_ID, frozenset({"t1189", "t1059.007"})),
+    SigmaMeta("p.yml", PATH_RULE_ID, frozenset({"t1190", "t1083"})),
+)
+
+
 def test_registry_cross_check() -> None:
-    assert check_registry([SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1190"}))]) == []
-    wrong = check_registry([SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1059"}))])
+    good = SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1190"}))
+    assert check_registry([good, *OTHER_RULES]) == []
+    wrong = check_registry([SigmaMeta("r.yml", SIGMA_RULE_ID, frozenset({"t1059"})), *OTHER_RULES])
     assert "ATT&CK tags ['t1059'] differ from WEBLAB-SQLI-001's ['t1190']" in messages(wrong)
-    missing = check_registry([])
+    missing = check_registry(OTHER_RULES)
     assert f"WEBLAB-SQLI-001: Sigma rule {SIGMA_RULE_ID} not found" in messages(missing)
 
 
 def test_every_catalog_class_needs_a_folder() -> None:
-    assert check_classes_present(["labs/sqli/README.md"]) == []
+    folders = [f"labs/{name}/README.md" for name in ("sqli", "xss", "path_traversal")]
+    assert check_classes_present(folders) == []
     assert "catalog class has no folder" in messages(check_classes_present([]))
+    (finding,) = check_classes_present(folders[:2])
+    assert finding.path == "labs/path_traversal"
 
 
 def test_drift_findings_name_the_command(tmp_path: Path) -> None:

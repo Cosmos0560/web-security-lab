@@ -80,6 +80,7 @@ Events and their `detail` keys:
 | `ping.requested` | `host` |
 | `input.rejected` | `param`, `reason` |
 | `http.not_found` | (none) |
+| `http.method_not_allowed` | (none) |
 
 `detail` values are strings, integers or null; nothing nested. The parser refuses non-ASCII
 lines, duplicate keys, `NaN` and `Infinity`, keys out of order, unknown levels and events, and a

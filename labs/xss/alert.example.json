@@ -1,0 +1,23 @@
+{
+  "rule_id": "WEBLAB-XSS-001",
+  "rule_name": "Reflected XSS indicator in the query string",
+  "class_id": "xss",
+  "severity": "medium",
+  "timestamp": "2026-11-01T10:30:00+00:00",
+  "src_ip": "203.0.113.23",
+  "user": null,
+  "session_id": null,
+  "method": "GET",
+  "target": "/greet?name=%3Cscript%3Ealert%281%29%3C%2Fscript%3E",
+  "user_agent": "Mozilla/5.0 (synthetic; attacker)",
+  "http_status": 200,
+  "source_file": "labs/xss/logs/attack.access.log",
+  "access_lines": [
+    1
+  ],
+  "app_lines": [
+    1
+  ],
+  "evidence": "<script",
+  "message": "Reflected XSS indicator (dangerous element) in the query string"
+}

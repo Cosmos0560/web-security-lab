@@ -1,10 +1,10 @@
 """WEBLAB-SQLI-001: SQL injection indicators in the decoded query string.
 
 Each indicator needs SQL *structure*, not just SQL words: a quote that closes a string and is
-followed by a boolean tautology, a comment or a second statement, or `UNION [ALL] SELECT`. So
-`O'Brien` (a quote followed by letters), `select a plan`, `drop shipping` (no quote, no `;`) and
-`union station` (no SELECT) stay quiet. A lone quote is not flagged: it looks exactly like
-`O'Brien` (see the README, "What it can't do").
+followed by a boolean tautology, a comment, a second statement or a numbered `ORDER BY`, or
+`UNION [ALL] SELECT`. So `O'Brien` (a quote followed by letters), `select a plan`, `drop shipping`
+(no quote, no `;`), `union station` (no SELECT) and `order by mail` (no quote) stay quiet. A lone
+quote is not flagged: it looks exactly like `O'Brien` (see the README, "What it can't do").
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ INDICATORS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("union select", re.compile(r"\bunion(?:\s+(?:all|distinct))?\s+select\b")),
+    # Column-count enumeration: `' ORDER BY 5`. The number keeps `order by mail` quiet.
+    ("order by probe", re.compile(r"'\s*\)?\s*order\s+by\s+[0-9]{1,3}\b")),
     ("quote then comment", re.compile(r"'\s*(?:--|#|/\*)")),
     (
         "stacked statement",

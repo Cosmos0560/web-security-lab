@@ -34,6 +34,12 @@ class Request:
         values = parse_qs(self.query_string, keep_blank_values=True).get(name)
         return values[0] if values else default
 
+    def form(self, name: str, default: str = "") -> str:
+        """The first value of a field in an `application/x-www-form-urlencoded` body."""
+        text = self.body.decode("utf-8", "replace")
+        values = parse_qs(text, keep_blank_values=True).get(name)
+        return values[0] if values else default
+
     def header(self, name: str) -> str | None:
         return self.headers.get(name.lower())
 

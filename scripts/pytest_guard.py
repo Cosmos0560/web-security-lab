@@ -14,6 +14,7 @@ This module is in `scripts/`, which is exempt from the AST check (CLAUDE.md sect
 from __future__ import annotations
 
 import os
+import runpy
 import socket
 import subprocess
 import sys
@@ -170,6 +171,31 @@ def check_target(target: Target) -> CheckResult:
 def self_check() -> list[CheckResult]:
     """Which guarded calls are refused right now (one result per target)."""
     return [check_target(target) for target in TARGETS]
+
+
+def rehearse() -> list[CheckResult]:
+    """Run a fresh copy of this file through its whole life cycle and return its `self_check()`.
+
+    pytest imports a `-p` plugin before coverage starts, so the session's own load is invisible to
+    coverage; this second load is measured. The session guard is taken down for the duration and
+    put back afterwards. `self_check()` never calls a target that is not wrapped, so no real socket
+    or process call can happen in between.
+    """
+    was_installed = bool(_WRAPPERS)
+    uninstall()
+    try:
+        fresh = runpy.run_path(__file__)
+        fresh["pytest_configure"](None)
+        try:
+            fresh["install"]()  # idempotent
+            results: list[CheckResult] = fresh["self_check"]()
+        finally:
+            fresh["pytest_unconfigure"](None)
+            fresh["uninstall"]()  # idempotent
+    finally:
+        if was_installed:
+            install()
+    return results
 
 
 @pytest.hookimpl(tryfirst=True)

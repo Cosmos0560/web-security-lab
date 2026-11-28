@@ -1,0 +1,58 @@
+title: Reflected XSS indicators in the query string
+id: 7c0b1f4e-2a53-4c8f-9d1e-6b3a8f05c2d4
+status: experimental
+description: >-
+  WEBLAB-XSS-001. Flags requests whose query string carries textbook cross-site scripting markup:
+  a script, SVG or frame element, an event handler, or a javascript URL. Written for the
+  web-security-lab toy app; it matches common raw and single-encoded spellings only. Stored XSS
+  (WEBLAB-XSS-002) travels in a POST body that the access log does not carry, so no webserver rule
+  can see it.
+references:
+  - https://owasp.org/Top10/A03_2021-Injection/
+  - https://cwe.mitre.org/data/definitions/79.html
+  - https://attack.mitre.org/techniques/T1189/
+  - https://attack.mitre.org/techniques/T1059/007/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.initial-access
+  - attack.execution
+  - attack.t1189
+  - attack.t1059.007
+logsource:
+  category: webserver
+detection:
+  selection_element:
+    cs-uri-query|contains:
+      - "<script"
+      - "%3cscript"
+      - "<svg"
+      - "%3csvg"
+      - "<iframe"
+      - "%3ciframe"
+  selection_handler:
+    cs-uri-query|contains:
+      - "onerror="
+      - "onerror%3d"
+      - "onload="
+      - "onload%3d"
+      - "onfocus="
+      - "onfocus%3d"
+      - "ontoggle="
+      - "ontoggle%3d"
+  selection_url:
+    cs-uri-query|contains:
+      - "=javascript:"
+      - "%3djavascript%3a"
+      - "%3d%22javascript%3a"
+  condition: 1 of selection_*
+fields:
+  - c-ip
+  - cs-method
+  - cs-uri-stem
+  - cs-uri-query
+  - sc-status
+falsepositives:
+  - Searches that quote HTML or script source
+  - Security scanners run by the site owner
+level: medium

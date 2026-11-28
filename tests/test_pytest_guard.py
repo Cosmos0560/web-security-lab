@@ -70,5 +70,23 @@ def test_without_the_guard_nothing_is_called_and_everything_fails() -> None:
     assert all(result.refused for result in pytest_guard.self_check())
 
 
+def test_a_fresh_load_guards_and_leaves_the_session_guarded() -> None:
+    before = {result.target for result in pytest_guard.self_check()}
+    results = pytest_guard.rehearse()
+    assert {result.target for result in results} == before
+    assert [result for result in results if not result.refused] == []
+    assert all(result.refused for result in pytest_guard.self_check())
+
+
+def test_a_fresh_load_does_not_install_a_guard_that_was_not_there() -> None:
+    pytest_guard.uninstall()
+    try:
+        assert all(result.refused for result in pytest_guard.rehearse())
+        assert not any(result.refused for result in pytest_guard.self_check())
+    finally:
+        pytest_guard.install()
+    assert all(result.refused for result in pytest_guard.self_check())
+
+
 def target_named(name: str) -> pytest_guard.Target:
     return next(target for target in pytest_guard.TARGETS if target.name == name)

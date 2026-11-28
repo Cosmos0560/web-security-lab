@@ -87,7 +87,7 @@ def test_detect_text(attack_logs: tuple[Path, Path]) -> None:
     lines = text.splitlines()
     assert lines[0].startswith("WEBLAB-SQLI-001 high 2026-11-01T09:30:00+00:00 203.0.113.7 line 1:")
     assert lines[-1] == (
-        "4 alert(s) (sqli: 4); access log: 4 line(s), 0 skipped; app log: 4 line(s), 0 skipped"
+        "12 alert(s) (sqli: 12); access log: 12 line(s), 0 skipped; app log: 12 line(s), 0 skipped"
     )
 
 
@@ -96,7 +96,7 @@ def test_detect_json_and_fail_on_alert(attack_logs: tuple[Path, Path]) -> None:
     code, text = run_cli(["detect", str(access), "--format", "json", "--fail-on-alert"])
     assert code == 1
     alerts = json.loads(text)
-    assert [a["access_lines"] for a in alerts] == [[1], [2], [3], [4]]
+    assert [a["access_lines"] for a in alerts] == [[line] for line in range(1, 13)]
     assert alerts[0]["source_file"] == access.as_posix()
 
 
@@ -107,7 +107,7 @@ def test_detect_class_filter_and_clean_log(tmp_path: Path) -> None:
     )
     code, text = run_cli(["detect", str(log), "--class", "sqli", "--fail-on-alert"])
     assert code == 0
-    assert text == "0 alert(s); access log: 11 line(s), 0 skipped\n"
+    assert text == "0 alert(s); access log: 30 line(s), 0 skipped\n"
 
 
 def test_detect_escapes_control_characters(tmp_path: Path) -> None:
@@ -142,8 +142,8 @@ def seed_root(root: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "files"),
     [
-        (["gen-logs"], 5),
-        (["diff"], 1),
+        (["gen-logs"], 15),
+        (["diff"], 3),
         (["eval", "--write-readme"], 1),
     ],
 )
@@ -177,7 +177,24 @@ def test_check_reports_each_drifted_file(tmp_path: Path) -> None:
 def test_eval_prints_the_table() -> None:
     code, text = run_cli(["eval"])
     assert code == 0
-    assert text.splitlines()[2] == "| sqli | 4 | 4 | 100.0% | 11 | 0 | 0.0% | 0 / 4 |"
+    assert text.splitlines()[2:] == [
+        "| sqli | 12 | 12 | 100.0% | 30 | 0 | 0.0% | 0 / 6 |",
+        "| xss | 14 | 14 | 100.0% | 30 | 0 | 0.0% | 0 / 10 |",
+        "| path_traversal | 14 | 14 | 100.0% | 28 | 0 | 0.0% | 0 / 7 |",
+    ]
+
+
+def test_detect_stored_xss_needs_the_app_log(tmp_path: Path) -> None:
+    data = artifacts.dataset(entry("xss"), Kind.ATTACK)
+    access, app = tmp_path / "attack.access.log", tmp_path / "attack.app.jsonl"
+    access.write_text(data.access_text, encoding="utf-8", newline="\n")
+    app.write_text(data.app_text, encoding="utf-8", newline="\n")
+    _, alone = run_cli(["detect", str(access), "--class", "xss"])
+    _, paired = run_cli(["detect", str(access), "--app-log", str(app), "--class", "xss"])
+    assert "WEBLAB-XSS-002" not in alone
+    assert alone.splitlines()[-1].startswith("10 alert(s) (xss: 10)")
+    assert paired.count("WEBLAB-XSS-002") == 4
+    assert paired.splitlines()[-1].startswith("14 alert(s) (xss: 14)")
 
 
 def test_eval_without_markers_and_bad_root(tmp_path: Path) -> None:

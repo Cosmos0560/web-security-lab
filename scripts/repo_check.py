@@ -185,6 +185,7 @@ ATTACK_ID = re.compile(r"\bT[0-9]+(?:\.[0-9]+)?\b")
 ATTACK_ID_VALID = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?")
 FENCE = re.compile(r"^(```|~~~)")
 CLASS_README = re.compile(r"labs/[^/]+/README\.md")
+SIGMA_RULE_PATH = re.compile(r"labs/[^/]+/sigma/[^/]+\.yml")
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -331,8 +332,27 @@ def check_text(path: str, text: str) -> list[Finding]:
     return findings
 
 
+def sigma_reference_spans(text: str) -> list[tuple[int, int]]:
+    """Character spans of the items of a rule's top-level `references:` list, from the YAML parse
+    tree: a comment, another key or a nested `references` gives no span."""
+    try:
+        document = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return []
+    if not isinstance(document, yaml.MappingNode):
+        return []
+    return [
+        (item.start_mark.index, item.end_mark.index)
+        for key, value in document.value
+        if key.value == "references" and isinstance(value, yaml.SequenceNode)
+        for item in value.value
+        if isinstance(item, yaml.ScalarNode)
+    ]
+
+
 def _domain_findings(path: str, text: str, *, synthetic: bool, markdown: bool) -> list[Finding]:
     findings: list[Finding] = []
+    references = sigma_reference_spans(text) if SIGMA_RULE_PATH.fullmatch(path) else []
     for match in URL_HOST.finditer(text):
         host = match.group(1).lower().rstrip(".")
         if host.startswith("[") or not HOSTNAME.fullmatch(host):
@@ -340,8 +360,13 @@ def _domain_findings(path: str, text: str, *, synthetic: bool, markdown: bool) -
         if _in_documentation_range(host) is not None:
             continue
         # Owner decision (P2 review, D21): a class README under labs/ may link to the D21
-        # documentation hosts, and only to those; every other file in labs/ stays synthetic-only.
-        doc_links_allowed = not synthetic or bool(CLASS_README.fullmatch(path))
+        # documentation hosts, and only to those; every other file in labs/ stays synthetic-only,
+        # except the items of a Sigma rule's `references:` list (owner decision, P2 deviation 7).
+        doc_links_allowed = (
+            not synthetic
+            or bool(CLASS_README.fullmatch(path))
+            or any(start <= match.start() < end for start, end in references)
+        )
         allowed = synthetic_host(host) or (doc_links_allowed and host in DOC_LINK_HOSTS)
         if not allowed:
             where = "synthetic data" if synthetic else ("a link" if markdown else "a URL")

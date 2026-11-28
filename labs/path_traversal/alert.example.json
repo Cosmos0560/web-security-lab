@@ -1,0 +1,23 @@
+{
+  "rule_id": "WEBLAB-PATH-001",
+  "rule_name": "Path traversal indicator in the request target",
+  "class_id": "path_traversal",
+  "severity": "high",
+  "timestamp": "2026-11-01T11:30:00+00:00",
+  "src_ip": "203.0.113.41",
+  "user": null,
+  "session_id": null,
+  "method": "GET",
+  "target": "/download?file=../../../etc/passwd",
+  "user_agent": "Mozilla/5.0 (synthetic; attacker)",
+  "http_status": 200,
+  "source_file": "labs/path_traversal/logs/attack.access.log",
+  "access_lines": [
+    1
+  ],
+  "app_lines": [
+    1
+  ],
+  "evidence": "../../../etc/passwd",
+  "message": "Path traversal indicator (dot-dot segment) in the request target"
+}

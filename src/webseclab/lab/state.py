@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
-from webseclab.lab import db
+from webseclab.lab import db, seed, vfs
 from webseclab.logs.formats import DETAIL_KEYS, DetailValue, Event, Level
 
 
@@ -65,12 +65,20 @@ class EventLog:
         self._pending = None
 
 
+@dataclass(frozen=True, slots=True)
+class Comment:
+    comment_id: int
+    body: str
+
+
 class AppState:
-    """Everything one app instance owns. Later classes add their parts (VFS, shell, sessions)."""
+    """Everything one app instance owns. Later classes add their parts (shell, sessions)."""
 
     def __init__(self) -> None:
         self.db: sqlite3.Connection = db.connect()
         self.log = EventLog()
+        self.comments: list[Comment] = []
+        self.vfs = vfs.VirtualFileSystem(seed.VFS_FILES)
         self._request_counter = 0
         # Close the connection when the state goes away, so no ResourceWarning depends on when
         # (or whether) a caller remembers to close it.
@@ -78,6 +86,11 @@ class AppState:
 
     def close(self) -> None:
         self._finalizer()
+
+    def add_comment(self, body: str) -> Comment:
+        comment = Comment(len(self.comments) + 1, body)
+        self.comments.append(comment)
+        return comment
 
     def next_request_id(self) -> str:
         self._request_counter += 1

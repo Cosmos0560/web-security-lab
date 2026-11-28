@@ -65,3 +65,27 @@ Real coverage: 96.02% branch (Windows full gate, all 11 steps passed, 953 passed
 Known gaps: the ask rule takes effect only after the session reloads, and it is not live-tested yet; `Bash(git commit:*)` is a Bash rule (commits go through the Bash tool per CLAUDE.md; the hook already refuses a PowerShell commit, which cannot start with the gate there); the ATT&CK tag check has no dedicated negative case for a malformed technique id such as `attack.t119` (it is refused by the same "neither a technique id nor a tactic name" branch that `attack.initial_access` tests).
 Deviations from PLAN.md: none new.
 Graphify: not used, the follow-up touched known files only (repo_check.py, the SQLi README and tests, settings.json, test_guard.py, PLAN.md)
+
+Owner decisions on the nine P2 deviations recorded in the PLAN.md changelog (five accepted, two
+accepted on condition and verified at the start of P3, the 405 event rejected and the Sigma
+`references:` rule changed, both fixed in P3). Committed after the owner's OK: `671e3ae` (through
+the gate, fast gate passed, 943 passed and 10 deselected, 95.82%). Permission prompt: not
+observable from the session (the commit call returned normally; the owner confirms whether the
+`ask` rule prompted). WSL full gate on `671e3ae` (2026-11-28): PASSED, all 11 steps. Linux, Python
+3.14.4; 953 passed; coverage 96.02%; file-set check 79 walked, 79 listed, 0 differences.
+
+## P3. XSS (reflected and stored) and path traversal (2026-11-28)
+
+Evidence for the two conditional P2 deviations, both met without a code change. Deviation 3: the
+default clock is `SteppingClock()` starting at the constant `DEFAULT_START` (`wsgi/app.py`); no
+wall-clock call exists in `src/`; `test_stepping_clock` and
+`test_access_line_records_headers_and_clock` pin it. Deviation 9: negatives exist for the catalog
+(`test_every_catalog_class_needs_a_folder`), the registry (`test_registry_cross_check`) and drift
+(`test_drift_findings_name_the_command`).
+
+Built: P2 follow-ups (`http.method_not_allowed`; D21 hosts only inside a Sigma rule's `references:` list; pytest guard at 100% through `rehearse()`; `attack.t119` negative; "only the CLI writes" in the AST check); XSS, reflected and stored (detectors WEBLAB-XSS-001 from the access log and -002 from the app log only, one Sigma rule, `html.escape` plus CSP fix, writeup); path traversal (virtual filesystem, detector, Sigma rule, fix, writeup); dataset minimums for all three classes (sqli 12 attack / 30 benign / 6 hard negatives, xss 14 / 30 / 10, path traversal 14 / 28 / 7); README table regenerated and the app-log-only note on stored XSS.
+Tests added: 440 (1393 total, all in the full gate): XSS 142, path traversal 154, dataset minimums, cross-class quietness and README log excerpts 9, SQLi growth and the follow-ups 135.
+Real coverage: 97.51% branch (Windows full gate, all 11 steps passed, 1393 passed).
+Known gaps: every class detects 14/14 or 12/12 on datasets written alongside its detector, so the table shows consistency, not a real-world rate (each README lists the misses); Sigma rules are validated, not measured (conversion test is P5); the AST check does not ban `runpy`, which can load a module by name much like the banned `importlib` (not changed: owner's call); `Path.replace` is not covered by the write rule; the CSP header is tested for presence, not browser enforcement; the WSL full gate has not run on P3 yet (after the commit).
+Deviations from PLAN.md: six, listed in the PLAN.md changelog entry "2026-11-28, P3 deviations" and awaiting acceptance: a wider write rule; guard coverage through `rehearse()`/`runpy`; SQLi detector, seed and hard-negative additions; path traversal details; XSS endpoint details; `references:` in all Sigma rules.
+Graphify: used, `graphify update .` at the start; no query was needed because the plan sections and the file list named every file P3 touched

@@ -218,6 +218,7 @@ class Event(StrEnum):
     PING_REQUESTED = "ping.requested"
     INPUT_REJECTED = "input.rejected"
     HTTP_NOT_FOUND = "http.not_found"
+    HTTP_METHOD_NOT_ALLOWED = "http.method_not_allowed"
 
 
 # The closed set of `detail` keys per event, in the order they are written.
@@ -239,6 +240,7 @@ DETAIL_KEYS: Mapping[Event, tuple[str, ...]] = MappingProxyType(
         Event.PING_REQUESTED: ("host",),
         Event.INPUT_REJECTED: ("param", "reason"),
         Event.HTTP_NOT_FOUND: (),
+        Event.HTTP_METHOD_NOT_ALLOWED: (),
     }
 )
 LOGIN_FAILURE_REASONS = frozenset({"bad_password", "unknown_user"})

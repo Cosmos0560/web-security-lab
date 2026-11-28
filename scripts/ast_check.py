@@ -11,6 +11,9 @@ Everywhere checked:
   `__import__` (attribute calls such as `re.compile(...)` stay allowed, D32), `getattr`, `setattr`,
   `delattr` and `vars` on the `os`, `sys` and `builtins` modules;
 * `sqlite3.connect` only with the string literal `":memory:"`.
+In `src/` everywhere except `webseclab/cli.py` ("only the CLI writes", D15): no file-writing calls
+(`open` in a write, append, create or update mode, or with a mode that is not a literal;
+the `Path` methods that change files; the `shutil`, `os` and `tempfile` writers).
 Inside the toy app (`webseclab/lab`, `webseclab/wsgi`, `webseclab/classes`): no filesystem access
 at all (`open`, `io.open`, `os`, `pathlib`, `shutil`, `tempfile`, `glob` and kin, and the
 filesystem functions of `os.path` / `posixpath` / `ntpath`).
@@ -105,6 +108,73 @@ TOY_APP_BANNED_BUILTIN_CALLS = frozenset({"open"})
 # P2 sqlite hardening (owner-accepted, PLAN.md changelog 2026-11-28): an injected payload must not
 # gain stacked statements through executescript.
 TOY_APP_BANNED_ATTRIBUTES = frozenset({"executescript"})
+# "Only the CLI writes" (D15, enforced from P3).
+WRITING_CLI = ("webseclab", "cli.py")
+# Path methods that change the filesystem. `replace` is not listed: it cannot be told apart from
+# `str.replace` without knowing the receiver's type.
+WRITING_METHODS = frozenset(
+    {
+        "chmod",
+        "hardlink_to",
+        "mkdir",
+        "rename",
+        "rmdir",
+        "symlink_to",
+        "touch",
+        "unlink",
+        "write_bytes",
+        "write_text",
+    }
+)
+WRITING_FUNCTIONS = frozenset(
+    {
+        *(
+            f"shutil.{name}"
+            for name in (
+                "chown",
+                "copy",
+                "copy2",
+                "copyfile",
+                "copyfileobj",
+                "copymode",
+                "copystat",
+                "copytree",
+                "make_archive",
+                "move",
+                "rmtree",
+                "unpack_archive",
+            )
+        ),
+        *(
+            f"os.{name}"
+            for name in (
+                "link",
+                "makedirs",
+                "mkdir",
+                "open",
+                "remove",
+                "removedirs",
+                "rename",
+                "renames",
+                "replace",
+                "rmdir",
+                "symlink",
+                "truncate",
+                "unlink",
+            )
+        ),
+        "tempfile.NamedTemporaryFile",
+        "tempfile.TemporaryFile",
+        "tempfile.SpooledTemporaryFile",
+        "tempfile.TemporaryDirectory",
+        "tempfile.mkdtemp",
+        "tempfile.mkstemp",
+    }
+)
+# Module-level `open` functions: the mode is their second argument. Any other `.open(...)` is a
+# path-like object's method, whose mode is the first argument.
+OPEN_FUNCTIONS = frozenset({"io.open", "codecs.open", "gzip.open", "bz2.open", "lzma.open"})
+WRITE_MODE_CHARS = frozenset("wax+")
 PATH_MODULES = ("posixpath", "ntpath", "os.path")
 PATH_FILESYSTEM_FUNCTIONS = frozenset(
     {
@@ -156,9 +226,10 @@ def _os_process_function(name: str) -> bool:
 
 
 class _Checker(ast.NodeVisitor):
-    def __init__(self, path: str, *, toy_app: bool) -> None:
+    def __init__(self, path: str, *, toy_app: bool, read_only: bool) -> None:
         self.path = path
         self.toy_app = toy_app
+        self.read_only = read_only
         self.aliases: dict[str, str] = {}
         self.findings: set[Finding] = set()
 
@@ -177,6 +248,8 @@ class _Checker(ast.NodeVisitor):
             return f"forbidden `{name}`"
         if _os_process_function(name):
             return f"forbidden process call `{name}`"
+        if self.read_only and name in WRITING_FUNCTIONS:
+            return f"file writing outside the CLI (`{name}`)"
         if name.startswith("builtins.") and name.split(".")[1] in BANNED_BUILTIN_CALLS:
             return f"forbidden builtin `{name}`"
         if self.toy_app:
@@ -240,6 +313,9 @@ class _Checker(ast.NodeVisitor):
         name = self.resolve(node)
         if name is not None:
             self._check_name(node, name)
+        if self.read_only and node.attr in WRITING_METHODS:
+            # Any receiver, for the same reason as below.
+            self._report(node, f"file writing outside the CLI (`.{node.attr}`)")
         if self.toy_app and node.attr in TOY_APP_BANNED_ATTRIBUTES:
             # Any receiver: the connection's type is not known statically.
             self._report(node, f"`.{node.attr}` in the toy app (runs several statements at once)")
@@ -273,7 +349,31 @@ class _Checker(ast.NodeVisitor):
                             )
         if self.resolve(func) == SQLITE_CONNECT and not _memory_connect(node):
             self._report(node, 'sqlite3.connect only with the literal ":memory:"')
+        if self.read_only:
+            self._check_open_mode(node)
         self.generic_visit(node)
+
+    def _check_open_mode(self, node: ast.Call) -> None:
+        """Refuse an `open` call that writes, or whose mode cannot be read from the source."""
+        func = node.func
+        name = self.resolve(func)
+        bare = isinstance(func, ast.Name) and func.id == "open" and func.id not in self.aliases
+        if bare or name in OPEN_FUNCTIONS:
+            position = 1
+        elif isinstance(func, ast.Attribute) and func.attr == "open" and name != "os.open":
+            position = 0
+        else:
+            return
+        mode: ast.expr | None = node.args[position] if len(node.args) > position else None
+        for keyword in node.keywords:
+            if keyword.arg == "mode":
+                mode = keyword.value
+        if mode is None:
+            return  # the default mode reads
+        if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
+            self._report(node, "file writing outside the CLI (`open` with a non-literal mode)")
+        elif WRITE_MODE_CHARS & set(mode.value):
+            self._report(node, f"file writing outside the CLI (`open` mode {mode.value!r})")
 
     def check_sqlite_references(self, tree: ast.AST) -> None:
         """`sqlite3.connect` used other than as a direct call (aliasing it hides the database)."""
@@ -306,13 +406,24 @@ def is_toy_app(path: Path) -> bool:
     )
 
 
-def check_source(source: str, path: str, *, toy_app: bool = False) -> list[Finding]:
+def is_read_only(path: Path) -> bool:
+    """True for every module under `src/` except the CLI, the one module allowed to write."""
+    parts = path.parts
+    for index, part in enumerate(parts[:-1]):
+        if part == "src" and parts[index + 1] == "webseclab":
+            return parts[index + 1 :] != WRITING_CLI
+    return False
+
+
+def check_source(
+    source: str, path: str, *, toy_app: bool = False, read_only: bool = False
+) -> list[Finding]:
     """Findings for one module's source text."""
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as error:
         return [Finding(path, error.lineno or 0, error.offset or 0, "syntax error")]
-    checker = _Checker(path, toy_app=toy_app)
+    checker = _Checker(path, toy_app=toy_app, read_only=read_only)
     checker.collect_aliases(tree)
     checker.visit(tree)
     checker.check_sqlite_references(tree)
@@ -331,7 +442,11 @@ def check_paths(paths: Iterable[Path]) -> list[Finding]:
     findings: list[Finding] = []
     for path in iter_python_files(paths):
         source = path.read_text(encoding="utf-8")
-        findings.extend(check_source(source, path.as_posix(), toy_app=is_toy_app(path)))
+        findings.extend(
+            check_source(
+                source, path.as_posix(), toy_app=is_toy_app(path), read_only=is_read_only(path)
+            )
+        )
     return findings
 
 

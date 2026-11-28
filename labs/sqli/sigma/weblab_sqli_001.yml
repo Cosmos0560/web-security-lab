@@ -3,10 +3,14 @@ id: 12de50b6-ea3b-4001-8f23-f972500a833e
 status: experimental
 description: >-
   WEBLAB-SQLI-001. Flags requests whose query string carries textbook SQL injection indicators:
-  a closing quote followed by a boolean tautology or a comment, a UNION SELECT, or a stacked
-  statement after a quote. Written for the web-security-lab toy app; the Python detector decodes
-  up to two rounds of percent-encoding, while this rule matches the common raw and single-encoded
-  spellings only.
+  a closing quote followed by a boolean tautology, a comment or a numbered ORDER BY, a UNION
+  SELECT, or a stacked statement after a quote. Written for the web-security-lab toy app; the
+  Python detector decodes up to two rounds of percent-encoding, while this rule matches the common
+  raw and single-encoded spellings only.
+references:
+  - https://owasp.org/Top10/A03_2021-Injection/
+  - https://cwe.mitre.org/data/definitions/89.html
+  - https://attack.mitre.org/techniques/T1190/
 author: web-security-lab
 date: 2026-11-28
 tags:
@@ -23,6 +27,9 @@ detection:
       - "%27+or+1%3d1"
       - "%27%20or%20%27"
       - "%27%20or%201%3d1"
+      - "%27+or+2%3e1"
+      - "%27+or+hidden%3d1"
+      - "%27+and+1%3d1"
   selection_union:
     cs-uri-query|contains:
       - "union+select"
@@ -35,6 +42,10 @@ detection:
       - "%27--"
       - "%27%23"
       - "%27%2f%2a"
+  selection_order:
+    cs-uri-query|contains:
+      - "%27+order+by+"
+      - "%27%20order%20by%20"
   selection_stacked:
     cs-uri-query|contains:
       - "%27%3b"

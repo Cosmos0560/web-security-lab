@@ -1,5 +1,6 @@
 """SQLi scenarios. Textbook payloads only, against this toy app only, in-process (CLAUDE.md
-section 2). Benign traffic includes the four named hard negatives of PLAN.md section 5."""
+section 2). Each attack is a different textbook technique. Benign traffic includes the named hard
+negatives: the four of PLAN.md section 5 plus `rock 'n' roll` and `order by mail`."""
 
 from __future__ import annotations
 
@@ -30,6 +31,13 @@ def _users_table(response: TestResponse) -> bool:
 def _sql_structure_changed(response: TestResponse) -> bool:
     # The engine refused a second statement: the payload reached the SQL text as SQL.
     return response.status == 500
+
+
+def _page_shows(*texts: str) -> Callable[[TestResponse], bool]:
+    def check(response: TestResponse) -> bool:
+        return response.status == 200 and all(text in response.text for text in texts)
+
+    return check
 
 
 def _found(*names: str) -> Callable[[TestResponse], bool]:
@@ -83,6 +91,54 @@ ATTACKS: tuple[Scenario, ...] = (
         "/search?q=%27%20oR%20%271%27%3D%271%27--",
         _hidden_rows,
         "the same tautology in mixed case with %20 for spaces",
+    ),
+    attack(
+        "string-tautology",
+        "/search?q=%27+OR+%27a%27%3D%27a%27--",
+        _hidden_rows,
+        "a tautology that compares two string literals",
+    ),
+    attack(
+        "comparison-tautology",
+        "/search?q=%27+OR+2%3E1--",
+        _hidden_rows,
+        "a tautology that avoids the `=` sign",
+    ),
+    attack(
+        "column-filter",
+        "/search?q=%27+OR+hidden%3D1--",
+        _hidden_rows,
+        "a guessed column name selects exactly the hidden rows",
+    ),
+    attack(
+        "boolean-probe",
+        "/search?q=lamp%27+AND+1%3D1--",
+        _page_shows("Desk lamp"),
+        "a true condition appended to a normal term: the probe of boolean-based injection",
+    ),
+    attack(
+        "union-all",
+        "/search?q=%27+UNION+ALL+SELECT+username%2C+role+FROM+users--",
+        _users_table,
+        "UNION ALL SELECT, which keeps duplicate rows",
+    ),
+    attack(
+        "union-null-probe",
+        "/search?q=%27+UNION+SELECT+NULL%2C+NULL--",
+        _page_shows("None - None"),
+        "NULL columns find the column count of the first SELECT",
+    ),
+    attack(
+        "union-schema",
+        "/search?q=%27+UNION+SELECT+name%2C+sql+FROM+sqlite_master--",
+        _page_shows("CREATE TABLE"),
+        "reading the schema through the engine's catalog table",
+    ),
+    attack(
+        "order-by-probe",
+        "/search?q=%27+ORDER+BY+5--",
+        _sql_structure_changed,
+        "ORDER BY with a column number that does not exist: column-count enumeration",
     ),
 )
 
@@ -152,8 +208,42 @@ BENIGN: tuple[Scenario, ...] = (
         0,
         _found("vinyl crate"),
         vulnerable_check=_status(500),
+        hard_negative=True,
         note="quotes around a word; also breaks the vulnerable SQL",
     ),
     _benign("empty search", "/search?q=", 2, _status(200)),
     _benign("missing page", "/favicon.ico", 1, _status(404)),
+    _benign(
+        "order by mail",
+        "/search?q=order+by+mail",
+        0,
+        _found("Order by mail catalogue"),
+        hard_negative=True,
+        note="SQL words without SQL structure",
+    ),
+    _benign("desk", "/search?q=desk", 0, _found("Desk lamp", "Desk chair")),
+    _benign("chair", "/search?q=chair", 1, _found("Desk chair")),
+    _benign("reading", "/search?q=reading", 2, _found("Reading lamp")),
+    _benign("gnome", "/search?q=gnome", 0, _found("Garden gnome")),
+    _benign("tote", "/search?q=tote", 1, _found("Tote bag")),
+    _benign("poster", "/search?q=poster", 2, _found("Union Station poster")),
+    _benign("vinyl", "/search?q=vinyl", 0, _found("vinyl crate")),
+    _benign("handbook", "/search?q=handbook", 1, _found("Drop shipping handbook")),
+    _benign("guide", "/search?q=Guide%3A+how", 2, _found("select a plan")),
+    _benign("upper case", "/search?q=LAMP", 0, _found("Desk lamp", "Reading lamp")),
+    _benign("no match", "/search?q=submarine", 1, _no_results),
+    _benign("percent off", "/search?q=50%25+off", 2, _no_results),
+    _benign("semicolon list", "/search?q=salt%3B+pepper", 0, _no_results),
+    _benign("double dash", "/search?q=lamp+--+brass", 1, _no_results),
+    _benign(
+        "two possessives",
+        "/search?q=Bob%27s+or+Alice%27s",
+        2,
+        _no_results,
+        vulnerable_check=_status(500),
+        note="apostrophes around the word `or`",
+    ),
+    _benign("index again", "/", 2, _status(200)),
+    _benign("lamp again", "/search?q=lamp", 1, _found("Desk lamp")),
+    _benign("missing page again", "/about", 0, _status(404)),
 )

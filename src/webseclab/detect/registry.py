@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from webseclab.classes.path_traversal.detector import PathTraversalDetector
 from webseclab.classes.sqli.detector import SqliDetector
+from webseclab.classes.xss.detector import XssReflectedDetector, XssStoredDetector
 from webseclab.detect.base import Detector
 
-DETECTORS: tuple[Detector, ...] = (SqliDetector(),)
+DETECTORS: tuple[Detector, ...] = (
+    SqliDetector(),
+    XssReflectedDetector(),
+    XssStoredDetector(),
+    PathTraversalDetector(),
+)
 
 
 def class_ids() -> tuple[str, ...]:

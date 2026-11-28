@@ -1,0 +1,51 @@
+title: Path traversal indicators in the query string
+id: b3f6d2a9-84c1-4e57-9a0b-1d7e5c2f6a48
+status: experimental
+description: >-
+  WEBLAB-PATH-001. Flags requests whose query string carries textbook path traversal indicators:
+  dot-dot segments plain, percent-encoded or double-encoded, a parameter that starts at a system
+  folder, or an encoded NUL byte. Written for the web-security-lab toy app.
+references:
+  - https://owasp.org/Top10/A01_2021-Broken_Access_Control/
+  - https://cwe.mitre.org/data/definitions/22.html
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1083/
+author: web-security-lab
+date: 2026-11-28
+tags:
+  - attack.initial-access
+  - attack.discovery
+  - attack.t1190
+  - attack.t1083
+logsource:
+  category: webserver
+detection:
+  selection_dot_dot:
+    cs-uri-query|contains:
+      - "../"
+      - "..%2f"
+      - "%2e%2e/"
+      - "%2e%2e%2f"
+      - "..%252f"
+      - "%252e%252e%252f"
+  selection_system_path:
+    cs-uri-query|contains:
+      - "=/etc/"
+      - "=%2fetc%2f"
+      - "=/var/"
+      - "=%2fvar%2f"
+      - "=/proc/"
+      - "=%2fproc%2f"
+  selection_nul:
+    cs-uri-query|contains: "%00"
+  condition: 1 of selection_*
+fields:
+  - c-ip
+  - cs-method
+  - cs-uri-stem
+  - cs-uri-query
+  - sc-status
+falsepositives:
+  - Relative links passed as parameters by the application itself
+  - Security scanners run by the site owner
+level: high

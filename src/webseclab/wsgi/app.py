@@ -140,9 +140,7 @@ class ToyApp:
         if match.route is not None and match.params is not None:
             return match.route.handler(request, match.params)
         if match.status == 405:
-            self.state.log.event(
-                Event.INPUT_REJECTED, Level.WARNING, param="method", reason="method_not_allowed"
-            )
+            self.state.log.event(Event.HTTP_METHOD_NOT_ALLOWED, Level.WARNING)
             page = html_page("Method not allowed", "<p>Method not allowed.</p>", status=405)
             return Response(
                 page.status, page.body, extra_headers=(("Allow", ", ".join(match.allowed)),)

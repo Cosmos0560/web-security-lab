@@ -74,7 +74,7 @@ def test_fix_diff_is_the_real_unified_diff() -> None:
 
 def test_hard_negative_lines() -> None:
     lines = artifacts.hard_negative_lines(SQLI.benign)
-    assert len(lines) == 4
+    assert len(lines) == 6
     assert all(SQLI.benign[n - 1].hard_negative for n in lines)
 
 
@@ -82,7 +82,7 @@ def test_class_metrics_for_sqli() -> None:
     metrics = artifacts.class_metrics(SQLI)
     assert metrics.attack_flagged == metrics.attack_lines == len(SQLI.attacks)
     assert (metrics.benign_flagged, metrics.hard_negatives_flagged) == (0, 0)
-    assert metrics.hard_negatives == 4
+    assert metrics.hard_negatives == 6
 
 
 # -- metrics ------------------------------------------------------------------------------------

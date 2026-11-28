@@ -23,6 +23,8 @@ class Scenario:
     target: str
     client_ip: str
     method: str = "GET"
+    body: bytes = b""
+    content_type: str | None = None
     user_agent: str | None = DEFAULT_USER_AGENT
     referer: str | None = None
     hard_negative: bool = False
@@ -60,7 +62,13 @@ def run(
             client = TestClient(app, client_ip=scenario.client_ip, user_agent=scenario.user_agent)
             clients[key] = client
         headers = {"Referer": scenario.referer} if scenario.referer is not None else None
-        response = client.request(scenario.method, scenario.target, headers=headers)
+        response = client.request(
+            scenario.method,
+            scenario.target,
+            body=scenario.body,
+            content_type=scenario.content_type,
+            headers=headers,
+        )
         results.append(ScenarioResult(scenario, response))
     app.close()
     return results, sink

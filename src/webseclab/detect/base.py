@@ -57,5 +57,24 @@ class AppIndex:
         return candidates[used]
 
 
+class AccessIndex:
+    """The reverse join, for detectors that start from the app log. Same key, same order."""
+
+    def __init__(self, access: Sequence[NumberedAccess]) -> None:
+        self._by_key: dict[JoinKey, list[NumberedAccess]] = {}
+        for item in access:
+            self._by_key.setdefault(access_key(item[1]), []).append(item)
+        self._used: dict[JoinKey, int] = {}
+
+    def pair(self, record: AppRecord) -> NumberedAccess | None:
+        key = app_key(record)
+        candidates = self._by_key.get(key, [])
+        used = self._used.get(key, 0)
+        if used >= len(candidates):
+            return None
+        self._used[key] = used + 1
+        return candidates[used]
+
+
 def truncate_evidence(text: str, limit: int = 200) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."

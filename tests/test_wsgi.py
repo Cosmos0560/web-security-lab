@@ -198,9 +198,12 @@ def test_index_404_and_405_each_log_one_paired_line(app: ToyApp) -> None:
     assert [r.event for r in app.sink.app] == [
         Event.PAGE_RENDERED,
         Event.HTTP_NOT_FOUND,
-        Event.INPUT_REJECTED,
+        Event.HTTP_METHOD_NOT_ALLOWED,
     ]
     assert [r.level for r in app.sink.app] == [Level.INFO, Level.WARNING, Level.WARNING]
+    assert dict(app.sink.app[2].detail) == {}
+    assert '"event":"http.method_not_allowed"' in app.sink.app_text()
+    assert "input.rejected" not in app.sink.app_text()
     assert [r.request_id for r in app.sink.app] == ["req-000001", "req-000002", "req-000003"]
     assert pairing_mismatches(app.sink.access, app.sink.app) == []
     access = app.sink.access[1]

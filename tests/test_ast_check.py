@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ast_check
-from scripts.ast_check import check_source, is_toy_app
+from scripts.ast_check import check_source, is_read_only, is_toy_app
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -216,6 +216,100 @@ def test_file_reading_outside_the_toy_app_is_allowed() -> None:
     source = "from pathlib import Path\nimport os\nos.path.exists('x')\nopen('x')"
     assert problems(source) == []
     assert problems(source, toy_app=True)
+
+
+# -- only the CLI writes (D15) -------------------------------------------------------------------
+
+WRITING_FORMS = [
+    "open('x', 'w')",
+    "open('x', 'a')",
+    "open('x', 'xb')",
+    "open('x', 'r+')",
+    "open('x', mode='wt')",
+    "open('x', mode)",
+    "import io\nio.open('x', 'w')",
+    "from io import open as opener\nopener('x', 'a')",
+    "import gzip\ngzip.open('x', 'wb')",
+    "path.open('w')",
+    "path.open(mode='a')",
+    "from pathlib import Path\nPath('x').write_text('y')",
+    "path.write_bytes(b'y')",
+    "path.mkdir(parents=True)",
+    "path.touch()",
+    "path.unlink()",
+    "path.rmdir()",
+    "path.rename('b')",
+    "path.chmod(0o600)",
+    "path.symlink_to('b')",
+    "path.hardlink_to('b')",
+    "writer = path.write_text",
+    "import shutil\nshutil.copy('a', 'b')",
+    "import shutil\nshutil.copyfile('a', 'b')",
+    "import shutil\nshutil.move('a', 'b')",
+    "import shutil\nshutil.rmtree('a')",
+    "from shutil import copytree",
+    "import os\nos.makedirs('a')",
+    "import os\nos.remove('a')",
+    "import os\nos.replace('a', 'b')",
+    "import os\nos.open('a', 0)",
+    "import tempfile\ntempfile.NamedTemporaryFile()",
+]
+
+
+@pytest.mark.parametrize("source", WRITING_FORMS)
+def test_writing_is_refused_in_src_outside_the_cli(source: str) -> None:
+    messages = [f.message for f in check_source(source, "m.py", read_only=True)]
+    assert any(m.startswith("file writing outside the CLI") for m in messages), source
+    assert problems(source) == [], "the same source is allowed where writing is"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "open('x')",
+        "open('x', 'r')",
+        "open('x', 'rb')",
+        "open('x', encoding='utf-8')",
+        "import io\nio.open('x', 'r')",
+        "path.open()",
+        "path.open('rb')",
+        "path.read_text()",
+        "path.read_bytes()",
+        "text.replace('a', 'b')",
+        "import shutil\nshutil.which('x')",
+        "import os\nos.environ.get('X')",
+        "vfs.read('/x')",
+    ],
+)
+def test_reading_is_allowed_in_src(source: str) -> None:
+    assert check_source(source, "m.py", read_only=True) == [], source
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("src/webseclab/cli.py", False),
+        ("src/webseclab/artifacts.py", True),
+        ("src/webseclab/detect/base.py", True),
+        ("src/webseclab/classes/xss/cli.py", True),
+        ("src/webseclab/lab/vfs.py", True),
+        ("tests/test_cli.py", False),
+        ("scripts/gate.py", False),
+    ],
+)
+def test_read_only_paths(path: str, expected: bool) -> None:
+    assert is_read_only(Path(path)) is expected
+
+
+def test_main_refuses_writing_in_a_temporary_src_tree(tmp_path: Path) -> None:
+    package = tmp_path / "src" / "webseclab"
+    package.mkdir(parents=True)
+    for name in ("cli.py", "artifacts.py"):
+        (package / name).write_text("p.write_text('y')\n", encoding="utf-8", newline="\n")
+    out = io.StringIO()
+    assert ast_check.main([str(tmp_path / "src")], out=out) == 1
+    assert "artifacts.py:1:1: file writing outside the CLI (`.write_text`)" in out.getvalue()
+    assert "cli.py" not in out.getvalue()
 
 
 def test_finding_has_position_and_text() -> None:
