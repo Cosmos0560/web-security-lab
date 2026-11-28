@@ -406,6 +406,12 @@ def main(argv: Sequence[str] | None = None, *, out: TextIO | None = None) -> int
     stream = out if out is not None else sys.stdout
     parser = argparse.ArgumentParser(prog="repo_check", description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root")
+    parser.add_argument(
+        "--list-files",
+        action="store_true",
+        help="only print the files that would be checked, one per line (the gate compares them "
+        "with git ls-files in --full)",
+    )
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -415,6 +421,10 @@ def main(argv: Sequence[str] | None = None, *, out: TextIO | None = None) -> int
         print(f"repo_check: not a directory: {root}", file=stream)
         return EXIT_USAGE
     try:
+        if args.list_files:
+            for relative in list_files(root):
+                print(relative, file=stream)
+            return EXIT_CLEAN
         count, findings = check_repository(root)
     except ValueError as error:
         print(f"repo_check: {error}", file=stream)

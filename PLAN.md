@@ -668,6 +668,9 @@ access-log middleware, app-log events, Alert model, Detector protocol, decode he
 `detect`, `gen-logs`, `diff`, `eval` (machinery and the first README table rows); class
 README template and the structure check; SQLi complete (a-h), its Sigma rule passing `sigma check`;
 answer risk R3 (does `sigma check` need network?).
+Also (awaiting acceptance, changelog 2026-11-28): the sqlite connection gets `conn.set_authorizer`
+that denies ATTACH and DETACH; tests prove that ATTACH and VACUUM INTO are refused and that no file
+appears; the AST check bans `executescript` in the toy app packages.
 Exit criteria: the SQLi payload succeeds on VULNERABLE and fails on FIXED; the detector flags every
 attack line and no benign line or hard negative; drift checks for logs, diff, table and alert example
 pass; coverage at least 90%.
@@ -789,7 +792,9 @@ load a normalized Alert JSON array from a file). Dropping P7 leaves v1.0 complet
 ### 6.2 Normal vs `--full`
 - Normal: steps 1-9 with `-m "not slow"`.
 - `--full`: step 9 without `-m "not slow"` (Sigma conversions, the end-to-end CLI run on the demo log,
-  the exhaustive hook matrix), plus `pip check`. CI and the WSL check run `--full`.
+  the exhaustive hook matrix), plus `pip check`, plus the file-set check: the files repo_check walks
+  must equal `git ls-files --cached --others --exclude-standard` (owner decision, 2026-11-28). CI
+  and the WSL check run `--full`.
 - `--log FILE` writes the complete output to FILE itself and keeps the exit status; it is the only
   allowed way to keep a log of the gate.
 - Exit codes: 0 all steps passed; 1 one or more steps failed; 2 usage error.
@@ -972,7 +977,7 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
   own wrapper; only then does it call it, and the wrapper raises before any real socket or process
   call. A target that is not wrapped is reported as FAIL without being called, so a broken guard can
   never make a real connection or start a process. Probe sockets get a timeout of 0.1 s.
-- 2026-11-28, P1 deviations (awaiting acceptance):
+- 2026-11-28, P1 deviations (accepted by the owner on 2026-11-28):
   1. README.md stub with the warning sentence in P1 (repo_check needs the sentence, pyproject needs a
      readme); the full README stays in P6.
   2. `labs/.gitkeep` in P1: `sigma check labs` exits 2 when the folder is missing.
@@ -994,3 +999,10 @@ Total: about 23-28 hours of sessions, 6-7 working days including the owner's rev
   6. `ruff format` also formats Python blocks inside Markdown: it added one blank line to the code
      block in section 2.5 of this file.
   7. The gate finds `sh` next to Git for Windows when `sh` is not on PATH (PowerShell sessions).
+- 2026-11-28, owner decision on the repo_check file listing (deviation 5): in `--full`, `gate.py`
+  compares the file set repo_check walks with `git ls-files --cached --others --exclude-standard`
+  and fails on any difference (section 6.2). Tested with an injected runner, no subprocess in tests.
+- 2026-11-28, P2 scope addition (awaiting acceptance): the sqlite connection gets
+  `conn.set_authorizer` that denies ATTACH and DETACH; tests prove that ATTACH and VACUUM INTO are
+  refused and that no file appears; the AST check bans `executescript` in the toy app packages
+  (section 4, P2).

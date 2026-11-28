@@ -8,7 +8,9 @@ Every step runs, in this order; a summary is printed; the exit code is 1 if any 
     5 ast-check    6 repo-check            7 sigma check             8 hook self-test
     9 pytest with branch coverage (floor 90%, D29), `-p scripts.pytest_guard`
 
-`--full` runs the tests marked slow too (as CI and the WSL check do) and adds `pip check`.
+`--full` runs the tests marked slow too (as CI and the WSL check do) and adds `pip check` and the
+file-set check (repo_check's file walk must equal `git ls-files --cached --others
+--exclude-standard`).
 `--log FILE` also writes the complete output to FILE and keeps the exit status; it is the only
 allowed way to keep a log. Never pipe or redirect the gate: a filter hides failures and masks the
 exit status (the hook refuses it). Exit codes: 0 passed, 1 a step failed, 2 usage error.
@@ -34,6 +36,8 @@ COVERAGE_FLOOR = 90
 SIGMA_RULES = "labs"
 LAUNCHER = "scripts/hooks/run_guard.sh"
 HOOK_SELF_TEST = "hook-self-test"
+FILE_SET_CHECK = "file-set-check"
+GIT_LS_FILES = ("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 NEWLINES = chr(13) + chr(10)  # trailing CR and LF are stripped from each streamed line
 
 EXIT_PASSED = 0
@@ -83,6 +87,7 @@ class StepResult:
 Emit = Callable[[str], None]
 Runner = Callable[[Step, Path, Emit], int]
 PayloadRunner = Callable[[str], int]
+CommandRunner = Callable[[Sequence[str], Path], tuple[int, str]]  # (exit code, stdout)
 
 
 def build_steps(python: str, *, full: bool) -> list[Step]:
@@ -126,7 +131,28 @@ def build_steps(python: str, *, full: bool) -> list[Step]:
     ]
     if full:
         steps.append(Step("pip check", (python, "-m", "pip", "check")))
+        steps.append(Step("file-set check", (python,), internal=FILE_SET_CHECK))
     return steps
+
+
+def file_set_check(python: str, cwd: Path, emit: Emit, run: CommandRunner) -> int:
+    """`--full` only: the files repo_check walks must equal what git lists as tracked plus
+    untracked-but-not-ignored (owner decision, 2026-11-28). A difference means repo_check's own
+    `.gitignore` reading disagrees with git, so it would check the wrong files."""
+    walk_code, walk_out = run((python, "scripts/repo_check.py", "--list-files"), cwd)
+    git_code, git_out = run(GIT_LS_FILES, cwd)
+    if walk_code != 0 or git_code != 0:
+        emit(f"file-set check: listing failed (repo_check exit {walk_code}, git exit {git_code})")
+        return EXIT_FAILED
+    walked = {line for line in walk_out.splitlines() if line}
+    listed = {name for name in git_out.split("\0") if name}
+    for name in sorted(walked - listed):
+        emit(f"only in the repo_check walk: {name}")
+    for name in sorted(listed - walked):
+        emit(f"only in git ls-files: {name}")
+    differences = len(walked ^ listed)
+    emit(f"file-set check: {len(walked)} walked, {len(listed)} listed, {differences} differences")
+    return EXIT_PASSED if differences == 0 else EXIT_FAILED
 
 
 def find_sh(
@@ -185,11 +211,27 @@ def launcher_runner(sh: str, cwd: Path) -> PayloadRunner:  # pragma: no cover - 
     return run
 
 
+def capture(argv: Sequence[str], cwd: Path) -> tuple[int, str]:  # pragma: no cover - processes
+    completed = subprocess.run(
+        list(argv),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=_subprocess_env(),
+        check=False,
+    )
+    return completed.returncode, completed.stdout
+
+
 def run_step(step: Step, cwd: Path, emit: Emit) -> int:  # pragma: no cover - real processes
     """Run one step, streaming its combined output line by line to `emit`."""
     if step.internal == HOOK_SELF_TEST:
         sh = find_sh()
         return hook_self_test(emit, None if sh is None else launcher_runner(sh, cwd))
+    if step.internal == FILE_SET_CHECK:
+        return file_set_check(step.argv[0], cwd, emit, capture)
     with subprocess.Popen(
         step.argv,
         cwd=cwd,

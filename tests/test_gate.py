@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from scripts import gate
+from scripts import gate, repo_check
 from scripts.gate import Step, StepResult, build_steps, format_summary
 from scripts.hooks import guard
 
@@ -43,11 +44,17 @@ def test_fast_steps_in_order() -> None:
     assert pytest_argv[pytest_argv.index("-p") + 1] == "scripts.pytest_guard"
 
 
-def test_full_steps_run_slow_tests_and_pip_check() -> None:
+def test_full_steps_run_slow_tests_pip_check_and_file_set_check() -> None:
     steps = build_steps("py", full=True)
-    assert [step.name for step in steps] == [*EXPECTED_ORDER, "pytest (full)", "pip check"]
-    assert "not slow" not in steps[-2].argv
-    assert steps[-1].argv == ("py", "-m", "pip", "check")
+    assert [step.name for step in steps] == [
+        *EXPECTED_ORDER,
+        "pytest (full)",
+        "pip check",
+        "file-set check",
+    ]
+    assert "not slow" not in steps[-3].argv
+    assert steps[-2].argv == ("py", "-m", "pip", "check")
+    assert (steps[-1].argv, steps[-1].internal) == (("py",), gate.FILE_SET_CHECK)
 
 
 def test_tool_commands() -> None:
@@ -84,10 +91,10 @@ def test_all_steps_pass(tmp_path: Path) -> None:
 def test_every_step_runs_even_after_a_failure(tmp_path: Path) -> None:
     code, text, ran = run_main(["--full"], {"ruff check": 1, "sigma check": 3}, tmp_path)
     assert code == 1
-    assert len(ran) == 10
+    assert len(ran) == 11
     assert "FAIL (exit 1)  ruff check" in text
     assert "FAIL (exit 3)  sigma check" in text
-    assert text.rstrip().endswith("FAILED (2 of 10 steps)")
+    assert text.rstrip().endswith("FAILED (2 of 11 steps)")
 
 
 def test_log_file_gets_the_complete_output(tmp_path: Path) -> None:
@@ -190,3 +197,75 @@ def test_find_sh_on_windows_without_git(tmp_path: Path) -> None:
         return str(git) if name == "git" else None
 
     assert gate.find_sh(which, "win32") is None
+
+
+# -- file-set check (--full) --------------------------------------------------------------------
+
+
+def make_tree(root: Path) -> None:
+    for relative, text in {
+        ".gitignore": ".venv/\n*.pyc\n",
+        "README.md": "x\n",
+        "src/m.py": "x = 1\n",
+        "src/m.pyc": "",
+        ".venv/lib/x.py": "",
+    }.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def injected_runner(
+    git_files: list[str], git_code: int = 0
+) -> tuple[gate.CommandRunner, list[tuple[str, ...]]]:
+    """repo_check runs in-process for real; git answers with the canned list (no process)."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str], cwd: Path) -> tuple[int, str]:
+        command = tuple(argv)
+        calls.append(command)
+        if command[1:] == ("scripts/repo_check.py", "--list-files"):
+            out = io.StringIO()
+            code = repo_check.main(["--list-files", "--root", str(cwd)], out=out)
+            return code, out.getvalue()
+        assert command == gate.GIT_LS_FILES
+        return git_code, "".join(name + "\0" for name in git_files)
+
+    return run, calls
+
+
+def test_file_set_check_passes_when_the_sets_agree(tmp_path: Path) -> None:
+    make_tree(tmp_path)
+    run, calls = injected_runner([".gitignore", "README.md", "src/m.py"])
+    lines: list[str] = []
+    assert gate.file_set_check("py", tmp_path, lines.append, run) == 0
+    assert lines == ["file-set check: 3 walked, 3 listed, 0 differences"]
+    assert calls == [("py", "scripts/repo_check.py", "--list-files"), gate.GIT_LS_FILES]
+
+
+def test_file_set_check_fails_on_any_difference(tmp_path: Path) -> None:
+    make_tree(tmp_path)
+    run, _ = injected_runner([".gitignore", "README.md", "src/m.pyc", "docs/deleted.md"])
+    lines: list[str] = []
+    assert gate.file_set_check("py", tmp_path, lines.append, run) == 1
+    assert lines == [
+        "only in the repo_check walk: src/m.py",
+        "only in git ls-files: docs/deleted.md",
+        "only in git ls-files: src/m.pyc",
+        "file-set check: 3 walked, 4 listed, 3 differences",
+    ]
+
+
+def test_file_set_check_fails_when_a_listing_fails(tmp_path: Path) -> None:
+    make_tree(tmp_path)
+    run, _ = injected_runner([], git_code=128)
+    lines: list[str] = []
+    assert gate.file_set_check("py", tmp_path, lines.append, run) == 1
+    assert lines == ["file-set check: listing failed (repo_check exit 0, git exit 128)"]
+
+
+def test_repo_check_list_files_option(tmp_path: Path) -> None:
+    make_tree(tmp_path)
+    out = io.StringIO()
+    assert repo_check.main(["--list-files", "--root", str(tmp_path)], out=out) == 0
+    assert out.getvalue() == ".gitignore\nREADME.md\nsrc/m.py\n"

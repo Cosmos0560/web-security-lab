@@ -8,6 +8,9 @@ dynamic = ["version"]
 description = "Blue-team writeups for six web vulnerability classes on a stdlib-only, in-process toy WSGI app."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+# Name only, never an email (CLAUDE.md section 1, PLAN.md D30).
+authors = [{ name = "Otabek Yakubov" }]
 requires-python = ">=3.11"
 # Zero runtime dependencies (PLAN.md D2); repo_check enforces it.
 dependencies = []
