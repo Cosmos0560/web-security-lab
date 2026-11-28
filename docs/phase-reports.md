@@ -144,3 +144,10 @@ Real coverage: 98.02% branch (Windows full gate, all 11 steps passed, 1832 passe
 Known gaps: datasets were written alongside the detectors, so 14/14 and 46/46 show consistency, not real-world performance; WEBLAB-AUTH-002 misses a success more than ten minutes after the threshold was first crossed, even in a campaign still running; WEBLAB-CMDI-001 misses commands outside its list and disguised names, and flags text such as `eat; sleep; repeat` at critical severity; the cmdi Sigma regular expression is validated but not yet converted (the conversion test is P5b); no OWASP mapping table yet (P5b); WSL full gate and CI have not run on P5.
 Deviations from PLAN.md: seven deviations and interpretations, in the PLAN.md changelog entry "2026-11-28, P5 deviations and interpretations", awaiting acceptance: the fake shell splits lines itself; it models more than D12 lists; the AUTH-002 window and matching rules; the added brute-force data and one narrowed AUTH-001 assertion; where the cmdi hard negatives go and what the detector reads; the `%` and numeric-label refusals; which tests are marked `slow`.
 Graphify: used, `graphify update .` at the start; no query was needed because the plan sections and the file list named every file P5 touched
+
+Committed at the owner's request: `5a7312f` (through the gate, fast gate passed, 1802 passed and 30
+deselected, 97.50%; 27.7 s). WSL full gate on `5a7312f` (2026-11-28): PASSED, all 11 steps. Linux,
+Python 3.14.4; 1832 passed; coverage 98.02%; file-set check 156 walked, 156 listed, 0 differences.
+
+Owner decision after the commit: all seven P5 deviations and interpretations accepted (PLAN.md
+changelog). No P5 decision is open; the CI result is still to be reported by the owner.

@@ -1202,3 +1202,5 @@ Total: about 25-31 hours of sessions, 7-8 working days including the owner's rev
   7. Marked `slow`: the drift tests, the two whole-repository tests that the gate's `repo-check`
      and `ast-check` steps already run, the `gen-logs` write test and the IDOR tests that sign in
      to the fixed app (that variant only).
+- 2026-11-28, owner decision on the seven P5 deviations and interpretations: all seven (1 to 7 of
+  the "P5 deviations and interpretations" entry) are ACCEPTED. No P5 decision is open.
